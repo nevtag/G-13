@@ -3,7 +3,7 @@ G13 Control - Windows 0.4.4 / Linux 0.4.4, 01.12.2026
 Primaeres Projektverzeichnis: \\NAS\filestore\Projekte\G-13
 Weitere Projektarbeiten erfolgen in diesem NAS-Verzeichnis.
 
-Windows-Installation: dist/Setup.exe
+Windows-Installation: dist/G-13-control-0.4.4-setup.exe
 Linux Debian/Ubuntu amd64: dist/g13-control_0.4.4-1_amd64.deb
 Arch Linux x86_64: dist/g13-control-0.4.4-1-x86_64.pkg.tar.zst
 Fertige Programme: dist/windows/g13-driver.exe und dist/linux/g13-driver

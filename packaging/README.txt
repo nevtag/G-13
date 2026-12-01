@@ -1,7 +1,7 @@
 G13 Control – Logitech G13
 
 Installation:
-  Setup.exe installiert das Programm fuer den aktuellen Windows-Benutzer.
+  G-13-control-<Version>-setup.exe installiert das Programm fuer den aktuellen Windows-Benutzer.
   Der vorgeschlagene Programmordner ist:
   %LOCALAPPDATA%\Programs\g13-driver
 

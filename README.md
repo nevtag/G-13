@@ -12,7 +12,7 @@ Packages are published through [GitHub Releases](https://github.com/nevtag/G-13/
 
 | System | Package | Installation |
 | --- | --- | --- |
-| Windows 10 version 1809 or later, or Windows 11, x64 | [Windows installer](https://github.com/nevtag/G-13/releases) · Version 0.4.4 | Exit any running instance using the G13 system tray icon. Run `Setup.exe` or `g13-driver-v0.4.4-setup.exe`, and optionally enable a desktop shortcut and startup at login. |
+| Windows 10 version 1809 or later, or Windows 11, x64 | [Windows installer](https://github.com/nevtag/G-13/releases) · Version 0.4.4 | Exit any running instance using the G13 system tray icon. Run `G-13-control-0.4.4-setup.exe`, and optionally enable a desktop shortcut and startup at login. |
 | Debian/Ubuntu, amd64 | [Debian package 0.4.4-1](https://github.com/nevtag/G-13/releases) | Run `sudo apt install ./g13-control_0.4.4-1_amd64.deb` in the package directory. |
 | Arch Linux, x86_64 | [Arch package 0.4.4-1](https://github.com/nevtag/G-13/releases) | Run `sudo pacman -U ./g13-control-0.4.4-1-x86_64.pkg.tar.zst` in the package directory. |
 

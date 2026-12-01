@@ -101,7 +101,7 @@ jobs:
           ICO="$(find target/release/build -name g13.ico | head -n1 || true)"
           if [ -n "$ICO" ]; then cp "$ICO" packaging/g13.ico; fi
           "$ISCC" "//DAppVersion=${VERSION}" packaging/g13-driver.iss
-          SETUP="g13-driver-v${VERSION}-setup.exe"
+          SETUP="G-13-control-${VERSION}-setup.exe"
           test -f "$SETUP"
           sha256sum "$SETUP" > "${SETUP}.sha256"
           ls -l "$SETUP" "${SETUP}.sha256"
@@ -112,8 +112,8 @@ jobs:
           path: |
             g13-driver-v*-*.zip
             g13-driver-v*-*.zip.sha256
-            g13-driver-v*-setup.exe
-            g13-driver-v*-setup.exe.sha256
+            G-13-control-*-setup.exe
+            G-13-control-*-setup.exe.sha256
 
   publish:
     needs: [prepare, build]

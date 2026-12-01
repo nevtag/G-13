@@ -12,7 +12,7 @@ Die fertigen Pakete werden unter [GitHub Releases](https://github.com/nevtag/G-1
 
 | System | Paket | Installation |
 | --- | --- | --- |
-| Windows 10 ab Version 1809 oder Windows 11, x64 | [Windows-Installer](https://github.com/nevtag/G-13/releases) · Version 0.4.4 | Eine laufende Instanz über das G13-Symbol im Infobereich beenden. `Setup.exe` bzw. `g13-driver-v0.4.4-setup.exe` starten und bei Bedarf Desktop-Verknüpfung und Autostart auswählen. |
+| Windows 10 ab Version 1809 oder Windows 11, x64 | [Windows-Installer](https://github.com/nevtag/G-13/releases) · Version 0.4.4 | Eine laufende Instanz über das G13-Symbol im Infobereich beenden. `G-13-control-0.4.4-setup.exe` starten und bei Bedarf Desktop-Verknüpfung und Autostart auswählen. |
 | Debian/Ubuntu, amd64 | [Debian-Paket 0.4.4-1](https://github.com/nevtag/G-13/releases) | Im Paketordner `sudo apt install ./g13-control_0.4.4-1_amd64.deb` ausführen. |
 | Arch Linux, x86_64 | [Arch-Paket 0.4.4-1](https://github.com/nevtag/G-13/releases) | Im Paketordner `sudo pacman -U ./g13-control-0.4.4-1-x86_64.pkg.tar.zst` ausführen. |
 
@@ -46,7 +46,7 @@ Unter **Display** stehen unter anderem Uhr, CPU-/RAM-Auslastung, Temperaturen, C
 
 ## Updates
 
-**Windows.** Eine neuere Version durch Ausführen des jeweiligen `Setup.exe` installieren. Die laufende Anwendung vorher über das G13-Symbol im Infobereich beenden.
+**Windows.** Eine neuere Version durch Ausführen des jeweiligen `G-13-control-<Version>-setup.exe` installieren. Die laufende Anwendung vorher über das G13-Symbol im Infobereich beenden.
 
 **Linux.** Eine neuere Version mit dem Paketmanager der Distribution installieren.
 

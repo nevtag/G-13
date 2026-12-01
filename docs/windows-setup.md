@@ -3,10 +3,10 @@
 Build locally with `packaging\build-setup.cmd`. The build uses the GNU Rust
 toolchain and Inno Setup 6.6+ or 7. Set `G13_ISCC` to the full path to `ISCC.exe`
 if the compiler is not found in the script's standard locations. The current
-local compiler is Inno Setup 7.1.1 x64. Output is `dist/Setup.exe`.
+local compiler is Inno Setup 7.1.1 x64. Output is `dist/G-13-control-<version>-setup.exe`.
 
 The build script also uses Node.js to copy the Windows executable to
-`dist/windows/g13-driver.exe` and write `dist/Setup.exe.sha256` and
+`dist/windows/g13-driver.exe` and write `dist/G-13-control-<version>-setup.exe.sha256` and
 `dist/build-info.json`. These files record the version and hashes of the release artifacts.
 
 The German wizard follows Windows light/dark settings and installs the current

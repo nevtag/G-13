@@ -21,11 +21,11 @@ set /p G13_VERSION=<version.txt
 if not defined G13_VERSION exit /b 1
 cargo build --release --locked
 if errorlevel 1 goto failed
-"%G13_ISCC%" /Qp "/DAppVersion=%G13_VERSION%" "/DAppBinary=%CARGO_TARGET_DIR%\release\g13-driver.exe" "/O%CD%\dist" /FSetup packaging\g13-driver.iss
+"%G13_ISCC%" /Qp "/DAppVersion=%G13_VERSION%" "/DAppBinary=%CARGO_TARGET_DIR%\release\g13-driver.exe" "/O%CD%\dist" packaging\g13-driver.iss
 if errorlevel 1 exit /b %errorlevel%
 node packaging\windows-release.mjs
 if errorlevel 1 exit /b %errorlevel%
-echo Setup erstellt: %CD%\dist\Setup.exe
+echo Setup erstellt: %CD%\dist\G-13-control-%G13_VERSION%-setup.exe
 popd
 exit /b 0
 

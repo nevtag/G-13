@@ -12,20 +12,21 @@ async function publish(relative, data) {
   await writeFile(staged, data, { flag: 'wx' });
   await rename(staged, target);
 }
-const [exe, setup, versionFile] = await Promise.all([
+const version = (await readFile(join(root, 'version.txt'), 'utf8')).trim();
+const installerName = `G-13-control-${version}-setup.exe`;
+const [exe, setup] = await Promise.all([
   readFile(join(process.env.CARGO_TARGET_DIR || join(root, 'target'), 'release/g13-driver.exe')),
-  readFile(join(dist, 'Setup.exe')),
-  readFile(join(root, 'version.txt'), 'utf8'),
+  readFile(join(dist, installerName)),
 ]);
 const sha256 = digest(setup);
 await mkdir(join(dist, 'windows'), { recursive: true });
 await publish('windows/g13-driver.exe', exe);
-await publish('Setup.exe.sha256', sha256 + '  Setup.exe\n');
+await publish(`${installerName}.sha256`, `${sha256}  ${installerName}\n`);
 await publish('build-info.json', JSON.stringify({
   application: 'G13 Control',
-  version: versionFile.trim(),
+  version,
   builtAt: new Date().toISOString(),
-  file: 'Setup.exe',
+  file: installerName,
   bytes: setup.length,
   sha256,
   executableSha256: digest(exe),

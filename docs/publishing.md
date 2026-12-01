@@ -31,15 +31,15 @@ versions explicit in release notes; both platforms now use application version 0
 For a manual release, upload the following existing files from `dist/`, keeping
 their names and pairing every package with its checksum:
 
-- `Setup.exe`, `Setup.exe.sha256`, `build-info.json`
+- `G-13-control-0.4.4-setup.exe`, its `.sha256`, and `build-info.json`
 - `g13-control_0.4.4-1_amd64.deb`, its `.sha256`, and `linux-build-info.json`
 - `g13-control-0.4.4-1-x86_64.pkg.tar.zst` and its `.sha256`
 
-The Windows workflow instead produces a versioned `g13-driver-v<VERSION>-setup.exe`
+The Windows workflow also produces a versioned `G-13-control-<VERSION>-setup.exe`
 and a portable ZIP, each with a checksum. The installer seeds clean defaults; the
 ZIP includes the approved example configuration and profiles. Linux packages must
 be uploaded separately. The README links to the repository's release list so that
-both the versioned CI installer and the locally named `Setup.exe` can be found.
+both CI and locally built installers can be found under the same naming scheme.
 
 Verify checksums against the files being uploaded and document which build and
 hardware checks were actually performed. A source commit is not a new binary
