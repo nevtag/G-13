@@ -49,6 +49,8 @@ pub struct MenuIds {
 /// Owns the tray icon + menu items so they outlive the process.
 pub struct TrayHandle {
     icon: TrayIcon,
+    item_show: MenuItem,
+    item_quit: MenuItem,
     item_active: CheckMenuItem,
     item_autostart: CheckMenuItem,
     ids: MenuIds,
@@ -58,10 +60,10 @@ pub struct TrayHandle {
 impl TrayHandle {
     /// Build the tray with the initial state + check states.
     pub fn new(state: IconState, active: bool, autostart: bool) -> Result<Self> {
-        let item_show = MenuItem::new("Show / Hide window", true, None);
-        let item_active = CheckMenuItem::new("Active", true, active, None);
-        let item_autostart = CheckMenuItem::new("Start at login", true, autostart, None);
-        let item_quit = MenuItem::new("Quit", true, None);
+        let item_show = MenuItem::new(crate::i18n::text("Show / Hide window"), true, None);
+        let item_active = CheckMenuItem::new(crate::i18n::text("Active"), true, active, None);
+        let item_autostart = CheckMenuItem::new(crate::i18n::text("Start at login"), true, autostart, None);
+        let item_quit = MenuItem::new(crate::i18n::text("Quit"), true, None);
 
         let menu = Menu::new();
         menu.append(&item_show)?;
@@ -85,11 +87,21 @@ impl TrayHandle {
 
         Ok(Self {
             icon,
+            item_show,
+            item_quit,
             item_active,
             item_autostart,
             ids,
             state,
         })
+    }
+
+    pub fn refresh_language(&mut self) {
+        self.item_show.set_text(crate::i18n::text("Show / Hide window"));
+        self.item_active.set_text(crate::i18n::text("Active"));
+        self.item_autostart.set_text(crate::i18n::text("Start at login"));
+        self.item_quit.set_text(crate::i18n::text("Quit"));
+        let _ = self.icon.set_tooltip(Some(tooltip(self.state)));
     }
 
     pub fn ids(&self) -> &MenuIds {
@@ -117,9 +129,9 @@ impl TrayHandle {
 
 fn tooltip(state: IconState) -> &'static str {
     match state {
-        IconState::Problem => "G13 — not connected",
-        IconState::Active  => "G13 — Active",
-        IconState::DryRun  => "G13 — Dry-run",
+        IconState::Problem => crate::i18n::text("G13 — not connected"),
+        IconState::Active  => crate::i18n::text("G13 — Active"),
+        IconState::DryRun  => crate::i18n::text("G13 — Dry-run"),
     }
 }
 

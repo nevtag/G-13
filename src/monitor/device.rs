@@ -39,7 +39,7 @@ impl DeviceView {
     ) {
         self.load(ui.ctx(), rgb);
         let Some(body) = &self.texture else {
-            ui.weak("Gerätegrafik konnte nicht geladen werden – schematische Ansicht.");
+            ui.weak(crate::i18n::text("Gerätegrafik konnte nicht geladen werden – schematische Ansicht."));
             let mut key = match selected { Selection::Key(k)=>*k,_=>G13Key::G1 };
             super::schematic::show(ui,&mut key,bindings,labels,profile);
             if matches!(selected,Selection::Key(_)) { *selected=Selection::Key(key); }
@@ -75,11 +75,11 @@ impl DeviceView {
             let points: Vec<Pos2> = area.points.iter().map(|p|pos(Pos2::new(p[0],p[1]))).collect();
             let bounds=Rect::from_points(&points);
             let name = match area.target {
-                Selection::Key(G13Key::Btn1)=>"Daumentaste 1".into(),
-                Selection::Key(G13Key::Btn2)=>"Daumentaste 2".into(),
-                Selection::Key(G13Key::Stick)=>"Joystick-Klick".into(),
+                Selection::Key(G13Key::Btn1)=>crate::i18n::text("Daumentaste 1").into(),
+                Selection::Key(G13Key::Btn2)=>crate::i18n::text("Daumentaste 2").into(),
+                Selection::Key(G13Key::Stick)=>crate::i18n::text("Joystick-Klick").into(),
                 Selection::Key(k)=>format!("{k:?}"),
-                Selection::Joystick(i)=>format!("Joystick {}",["oben","unten","links","rechts"][i]),
+                Selection::Joystick(i)=>format!("Joystick {}",[crate::i18n::text("oben"),crate::i18n::text("unten"),crate::i18n::text("links"),crate::i18n::text("rechts")][i]),
             };
             let response=ui.interact(bounds,ui.id().with(format!("key-{:?}",area.target)),Sense::click());
             let hovered=mouse.is_some_and(|p|canvas.contains(p)&&geometry::contains(area.points,geometry::inverse(p,source,dest)));
@@ -96,7 +96,7 @@ impl DeviceView {
                 Selection::Joystick(i)=>(joy[i].as_str(),joy_labels[i].as_str()),
             };
             let display=if label.is_empty(){binding}else{label};
-            response.on_hover_text(format!("{name}\n{}\n{binding}",if display.is_empty(){"Nicht belegt"}else{display}));
+            response.on_hover_text(format!("{name}\n{}\n{binding}",if display.is_empty(){crate::i18n::text("Nicht belegt")}else{display}));
             if !self.overview {
                 let center = match area.target {
                     Selection::Key(G13Key::Btn1)=>pos(Pos2::new(450.,551.)),

@@ -103,7 +103,7 @@ impl LinuxInjector {
             supported.insert(KeyCode::new(code));
         }
         VirtualDevice::builder()
-            .context("Kein Zugriff auf /dev/uinput. Das G13-Paket installieren und neu anmelden.")?
+            .context(crate::i18n::text("Kein Zugriff auf /dev/uinput. Das G13-Paket installieren und neu anmelden."))?
             .name("G13 Control Keyboard")
             .with_keys(&supported)?
             .build()
@@ -199,9 +199,9 @@ impl KeyInjector for LinuxInjector {
 
 pub fn access_error() -> Option<&'static str> {
     if !std::path::Path::new("/dev/uinput").exists() {
-        Some("Tastenausgabe nicht bereit: uinput fehlt. Paketinstallation und Linux-Neustart prüfen.")
+        Some(crate::i18n::text("Tastenausgabe nicht bereit: uinput fehlt. Paketinstallation und Linux-Neustart prüfen."))
     } else if unsafe { libc::access(c"/dev/uinput".as_ptr(), libc::W_OK) } != 0 {
-        Some("Tastenausgabe nicht bereit: Zugriff auf uinput fehlt. Nach der Paketinstallation neu anmelden.")
+        Some(crate::i18n::text("Tastenausgabe nicht bereit: Zugriff auf uinput fehlt. Nach der Paketinstallation neu anmelden."))
     } else {
         None
     }

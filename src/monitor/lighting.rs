@@ -12,8 +12,8 @@ pub(super) struct LightingView {
 
 impl LightingView {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, profiles: &Arc<RwLock<ProfileSet>>) {
-        ui.heading("Beleuchtung");
-        ui.label("Farbe und Helligkeit der G13 einstellen.");
+        ui.heading(crate::i18n::text("Beleuchtung"));
+        ui.label(crate::i18n::text("Farbe und Helligkeit der G13 einstellen."));
         ui.add_space(10.0);
         let mut cfg = profiles.read().unwrap().backlight_config();
         let original = cfg;
@@ -21,7 +21,7 @@ impl LightingView {
         let original_active = active;
         let names = {
             let p = profiles.read().unwrap();
-            [MKey::M1, MKey::M2, MKey::M3].map(|m| p.name(m).unwrap_or("Kein Profil").to_string())
+            [MKey::M1, MKey::M2, MKey::M3].map(|m| p.name(m).unwrap_or(crate::i18n::text("Kein Profil")).to_string())
         };
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(Vec2::new(322.0,ui.available_height()), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -31,11 +31,11 @@ impl LightingView {
                         ui.spacing_mut().slider_width = 176.0;
                         let slot = super::slot_index(active).unwrap_or(0);
                         let mut color = if cfg.per_profile { cfg.slot_colors[slot].unwrap_or(cfg.default_color) } else { cfg.default_color };
-                        ui.label(egui::RichText::new(if cfg.per_profile { format!("Farbe für {active:?}") } else { "Allgemeine Farbe".into() }).strong().color(ui.visuals().text_color()));
+                        ui.label(egui::RichText::new(if cfg.per_profile { crate::tr_format!("Farbe für {active:?}", "Color for {active:?}") } else { "Allgemeine Farbe".into() }).strong().color(ui.visuals().text_color()));
                         let mut color_changed = self.wheel.show(ui,&mut color);
                         ui.add_space(6.0);
                         let mut brightness = (cfg.brightness*100.0).round() as u32;
-                        ui.label("Helligkeit");
+                        ui.label(crate::i18n::text("Helligkeit"));
                         if ui.add(egui::Slider::new(&mut brightness,0..=100).suffix(" %")).changed() {
                             cfg.brightness = brightness as f32 / 100.0;
                         }
@@ -46,23 +46,23 @@ impl LightingView {
                             else { cfg.default_color = color; }
                         }
                         ui.add_space(12.0);
-                        ui.label(egui::RichText::new("Erweitert").strong().color(ui.visuals().text_color()));
-                        ui.checkbox(&mut cfg.per_profile,"Beleuchtungseinstellung nach Profil aktivieren");
+                        ui.label(egui::RichText::new(crate::i18n::text("Erweitert")).strong().color(ui.visuals().text_color()));
+                        ui.checkbox(&mut cfg.per_profile,crate::i18n::text("Beleuchtungseinstellung nach Profil aktivieren"));
                         if cfg.per_profile {
-                            ui.label("Aktives Profil");
+                            ui.label(crate::i18n::text("Aktives Profil"));
                             ui.horizontal(|ui| {
                                 for (i,m) in [MKey::M1,MKey::M2,MKey::M3].into_iter().enumerate() {
                                     ui.selectable_value(&mut active,m,format!("{m:?}")).on_hover_text(&names[i]);
                                 }
                             });
                             ui.small(&names[super::slot_index(active).unwrap_or(0)]);
-                            if ui.button("Allgemeine Farbe für dieses Profil verwenden").clicked() {
+                            if ui.button(crate::i18n::text("Allgemeine Farbe für dieses Profil verwenden")).clicked() {
                                 cfg.slot_colors[super::slot_index(active).unwrap_or(0)] = None;
                             }
                         }
-                        ui.checkbox(&mut cfg.mkey_indicator,"M-Tasten-Statusanzeigen einschalten");
+                        ui.checkbox(&mut cfg.mkey_indicator,crate::i18n::text("M-Tasten-Statusanzeigen einschalten"));
                         ui.add_space(8.0);
-                        ui.weak("Änderungen wirken sofort und werden automatisch gespeichert. 0 % schaltet die Beleuchtung aus.");
+                        ui.weak(crate::i18n::text("Änderungen wirken sofort und werden automatisch gespeichert. 0 % schaltet die Beleuchtung aus."));
                         if let Some(error) = &self.save_error { ui.colored_label(ui.visuals().error_fg_color,error); }
                     });
                 });
@@ -71,11 +71,11 @@ impl LightingView {
             ui.vertical(|ui| {
                 let rgb = crate::led::resolve(active,false,&cfg).rgb;
                 let color = Color(rgb.0,rgb.1,rgb.2);
-                ui.heading("Farbvorschau");
+                ui.heading(crate::i18n::text("Farbvorschau"));
                 ui.horizontal(|ui| {
                     let (r,_) = ui.allocate_exact_size(Vec2::new(30.0,20.0),Sense::hover());
                     ui.painter().rect_filled(r,3.0,Color32::from_rgb(rgb.0,rgb.1,rgb.2));
-                    ui.label(format!("{} · {} % Helligkeit",color.to_hex(),(cfg.brightness*100.0).round() as u32));
+                    ui.label(crate::tr_format!("{} · {} % Helligkeit", "{} · {} % brightness",color.to_hex(),(cfg.brightness*100.0).round() as u32));
                 });
                 if self.preview.as_ref().map(|(c,_)|*c) != Some(color) {
                     match super::artwork::load_colored([rgb.0,rgb.1,rgb.2]) {
@@ -84,7 +84,7 @@ impl LightingView {
                             if let Some((c,texture)) = &mut self.preview { texture.set(image,egui::TextureOptions::LINEAR); *c=color; }
                             else { self.preview=Some((color,ui.ctx().load_texture("g13-lighting",image,egui::TextureOptions::LINEAR))); }
                         }
-                        Err(error) => { ui.label(format!("Vorschau konnte nicht geladen werden: {error}")); }
+                        Err(error) => { ui.label(crate::tr_format!("Vorschau konnte nicht geladen werden: {error}", "Could not load preview: {error}")); }
                     }
                 }
                 if let Some((_,texture)) = &self.preview {
@@ -106,7 +106,7 @@ impl LightingView {
             self.save_error = p
                 .persist_backlight()
                 .err()
-                .map(|e| format!("Speichern fehlgeschlagen: {e}"));
+                .map(|e| crate::tr_format!("Speichern fehlgeschlagen: {e}", "Save failed: {e}"));
         }
         if active != original_active {
             profiles.write().unwrap().set_active(active);

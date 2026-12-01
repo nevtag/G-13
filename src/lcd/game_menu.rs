@@ -3,8 +3,8 @@ use crate::games::GameProfiles;
 
 pub(super) fn render(games: &GameProfiles) -> Framebuffer {
     let mut frame = Framebuffer::new();
-    frame.draw_text(0, 0, "Spielprofile", 1);
-    frame.draw_text(88, 0, if games.locked { "Verriegelt" } else { "Offen" }, 1);
+    frame.draw_text(0, 0, crate::i18n::text("Spielprofile"), 1);
+    frame.draw_text(88, 0, if games.locked { crate::i18n::text("Verriegelt") } else { crate::i18n::text("Offen") }, 1);
     frame.draw_hline(0, 8, 160);
 
     let selected = games.row();
@@ -13,7 +13,7 @@ pub(super) fn render(games: &GameProfiles) -> Framebuffer {
     for (line, row) in (first..count).take(3).enumerate() {
         let y = 10 + line as i32 * 8;
         let name = if row == 0 {
-            "Standardbelegung"
+            crate::i18n::text("Standardbelegung")
         } else {
             games.display_name(&games.links[row - 1])
         };

@@ -42,26 +42,26 @@ impl Applet {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Status => "Statusanzeige",
-            Self::Clock => "Uhr & Datum",
-            Self::Performance => "Systemauslastung",
+            Self::Status => crate::i18n::text("Statusanzeige"),
+            Self::Clock => crate::i18n::text("Uhr & Datum"),
+            Self::Performance => crate::i18n::text("Systemauslastung"),
             Self::Countdown => "Countdown",
-            Self::Stopwatch => "Stoppuhr",
-            Self::Media => "Medienanzeige",
-            Self::Temperatures => "Temperaturen",
+            Self::Stopwatch => crate::i18n::text("Stoppuhr"),
+            Self::Media => crate::i18n::text("Medienanzeige"),
+            Self::Temperatures => crate::i18n::text("Temperaturen"),
         }
     }
     pub fn description(self) -> &'static str {
         match self {
-            Self::Status => "Aktives Profil und zuletzt betätigte Taste.",
-            Self::Clock => "Lokale Uhrzeit mit Sekunden, Wochentag und Datum.",
-            Self::Performance => "Aktuelle CPU-Auslastung und Arbeitsspeicherbelegung.",
-            Self::Countdown => "Einstellbarer Timer mit Start, Pause und Zurücksetzen.",
-            Self::Stopwatch => "Verstrichene Zeit mit Start, Pause und Zurücksetzen.",
-            Self::Media => if cfg!(windows) { "Titel und Interpret der aktuellen Windows-Mediensitzung." }
-                else { "Titel und Interpret eines MPRIS-Medienprogramms über playerctl." },
-            Self::Temperatures => if cfg!(windows) { "Aktuelle Temperaturen der in HWiNFO freigegebenen Sensoren." }
-                else { "Aktuelle Temperaturen der Linux-Hardwaresensoren." },
+            Self::Status => crate::i18n::text("Aktives Profil und zuletzt betätigte Taste."),
+            Self::Clock => crate::i18n::text("Lokale Uhrzeit mit Sekunden, Wochentag und Datum."),
+            Self::Performance => crate::i18n::text("Aktuelle CPU-Auslastung und Arbeitsspeicherbelegung."),
+            Self::Countdown => crate::i18n::text("Einstellbarer Timer mit Start, Pause und Zurücksetzen."),
+            Self::Stopwatch => crate::i18n::text("Verstrichene Zeit mit Start, Pause und Zurücksetzen."),
+            Self::Media => if cfg!(windows) { crate::i18n::text("Titel und Interpret der aktuellen Windows-Mediensitzung.") }
+                else { crate::i18n::text("Titel und Interpret eines MPRIS-Medienprogramms über playerctl.") },
+            Self::Temperatures => if cfg!(windows) { crate::i18n::text("Aktuelle Temperaturen der in HWiNFO freigegebenen Sensoren.") }
+                else { crate::i18n::text("Aktuelle Temperaturen der Linux-Hardwaresensoren.") },
         }
     }
 }
@@ -135,7 +135,7 @@ impl TemperatureReading {
         } else if label.contains("cpu")
             && (label.contains("average") || label.contains("durchschnitt"))
         {
-            "CPU Mittel".into()
+            crate::i18n::text("CPU Mittel").into()
         } else {
             self.label
                 .replace(" (Tdie)", "")
@@ -255,7 +255,7 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig, live: &Live, now: Duration) -> 
     let mut fb = Framebuffer::new();
     match cfg.applet {
         Applet::Clock => {
-            centered(&mut fb, 1, "UHR & DATUM", 1);
+            centered(&mut fb, 1, crate::i18n::text("UHR & DATUM"), 1);
             centered(&mut fb, 12, &live.clock.time, 2);
             centered(&mut fb, 34, &live.clock.date, 1);
         }
@@ -293,8 +293,8 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig, live: &Live, now: Duration) -> 
         }
         Applet::Temperatures => {
             if live.temperatures.readings.is_empty() {
-                line(&mut fb, 7, "Keine Temperaturdaten");
-                line(&mut fb, 23, if cfg!(windows) { "HWiNFO: Sensoren pruefen" } else { "Linux-Sensoren pruefen" });
+                line(&mut fb, 7, crate::i18n::text("Keine Temperaturdaten"));
+                line(&mut fb, 23, if cfg!(windows) { crate::i18n::text("HWiNFO: Sensoren pruefen") } else { crate::i18n::text("Linux-Sensoren pruefen") });
             } else {
                 for (row, reading) in live.temperatures.readings.iter().take(4).enumerate() {
                     let label = super::truncate(&super::sanitize(&reading.short_label()), 18);
@@ -326,7 +326,7 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig, live: &Live, now: Duration) -> 
             centered(
                 &mut fb,
                 1,
-                if countdown { "COUNTDOWN" } else { "STOPPUHR" },
+                if countdown { "COUNTDOWN" } else { crate::i18n::text("STOPPUHR") },
                 1,
             );
             centered(&mut fb, 13, &duration_text(seconds), 2);
@@ -334,17 +334,17 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig, live: &Live, now: Duration) -> 
                 &mut fb,
                 35,
                 if countdown && seconds == 0 {
-                    "ABGELAUFEN"
+                    crate::i18n::text("ABGELAUFEN")
                 } else if running {
-                    "LAEUFT"
+                    crate::i18n::text("LAEUFT")
                 } else {
-                    "PAUSIERT"
+                    crate::i18n::text("PAUSIERT")
                 },
                 1,
             );
         }
         Applet::Media => {
-            line(&mut fb, 0, "MEDIEN");
+            line(&mut fb, 0, crate::i18n::text("MEDIEN"));
             fb.draw_hline(0, 9, 160);
             line(&mut fb, 13, &live.media.title);
             line(&mut fb, 23, &live.media.artist);

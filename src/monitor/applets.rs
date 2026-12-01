@@ -14,8 +14,8 @@ pub(super) fn show(
     live: &Arc<Mutex<Live>>,
     save_error: &mut Option<String>,
 ) {
-    ui.heading("Display-Applets");
-    ui.label("Wähle die Anzeige für das G13-Display.");
+    ui.heading(crate::i18n::text("Display-Applets"));
+    ui.label(crate::i18n::text("Wähle die Anzeige für das G13-Display."));
     ui.add_space(10.0);
     let mut cfg = match profiles.read() {
         Ok(s) => s.lcd_config(),
@@ -31,76 +31,76 @@ pub(super) fn show(
             }
         });
     ui.label(cfg.applet.description());
-    ui.weak("Runde Display-Taste am G13: Auslastung ↔ Temperaturen.");
+    ui.weak(crate::i18n::text("Runde Display-Taste am G13: Auslastung ↔ Temperaturen."));
     ui.add_space(12.0);
 
     if cfg.applet == Applet::Status {
-        ui.collapsing("Statusanzeige anpassen", |ui| {
-            egui::ComboBox::from_label("Zeile 1: Titel")
+        ui.collapsing(crate::i18n::text("Statusanzeige anpassen"), |ui| {
+            egui::ComboBox::from_label(crate::i18n::text("Zeile 1: Titel"))
                 .selected_text(match cfg.line1_left {
-                    lcd::Line1Left::Name => "Anwendungsname",
+                    lcd::Line1Left::Name => crate::i18n::text("Anwendungsname"),
                     _ => "Version",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut cfg.line1_left,
                         lcd::Line1Left::Name,
-                        "Anwendungsname",
+                        crate::i18n::text("Anwendungsname"),
                     );
                     ui.selectable_value(&mut cfg.line1_left, lcd::Line1Left::Version, "Version");
                 });
-            ui.checkbox(&mut cfg.line1_clock, "Uhrzeit anzeigen");
-            egui::ComboBox::from_label("Betriebsmodus")
+            ui.checkbox(&mut cfg.line1_clock, crate::i18n::text("Uhrzeit anzeigen"));
+            egui::ComboBox::from_label(crate::i18n::text("Betriebsmodus"))
                 .selected_text(match cfg.line1_mode {
                     lcd::ModeDisplay::Label => "Text",
-                    lcd::ModeDisplay::Icon => "Symbol",
-                    _ => "Aus",
+                    lcd::ModeDisplay::Icon => crate::i18n::text("Symbol"),
+                    _ => crate::i18n::text("Aus"),
                 })
                 .show_ui(ui, |ui| {
                     for (v, s) in [
                         (lcd::ModeDisplay::Label, "Text"),
-                        (lcd::ModeDisplay::Icon, "Symbol"),
-                        (lcd::ModeDisplay::Off, "Aus"),
+                        (lcd::ModeDisplay::Icon, crate::i18n::text("Symbol")),
+                        (lcd::ModeDisplay::Off, crate::i18n::text("Aus")),
                     ] {
                         ui.selectable_value(&mut cfg.line1_mode, v, s);
                     }
                 });
-            egui::ComboBox::from_label("Profilname")
+            egui::ComboBox::from_label(crate::i18n::text("Profilname"))
                 .selected_text(match cfg.line2_source {
-                    lcd::Line2Source::Filename => "Dateiname",
-                    _ => "Anzeigename",
+                    lcd::Line2Source::Filename => crate::i18n::text("Dateiname"),
+                    _ => crate::i18n::text("Anzeigename"),
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut cfg.line2_source,
                         lcd::Line2Source::Filename,
-                        "Dateiname",
+                        crate::i18n::text("Dateiname"),
                     );
                     ui.selectable_value(
                         &mut cfg.line2_source,
                         lcd::Line2Source::Display,
-                        "Anzeigename",
+                        crate::i18n::text("Anzeigename"),
                     );
                 });
-            egui::ComboBox::from_label("Tastenanzeige")
+            egui::ComboBox::from_label(crate::i18n::text("Tastenanzeige"))
                 .selected_text(match cfg.line3_trigger {
-                    lcd::Line3Trigger::Last => "Letzte Taste",
-                    _ => "Gehaltene Taste",
+                    lcd::Line3Trigger::Last => crate::i18n::text("Letzte Taste"),
+                    _ => crate::i18n::text("Gehaltene Taste"),
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut cfg.line3_trigger,
                         lcd::Line3Trigger::Last,
-                        "Letzte Taste",
+                        crate::i18n::text("Letzte Taste"),
                     );
                     ui.selectable_value(
                         &mut cfg.line3_trigger,
                         lcd::Line3Trigger::Held,
-                        "Gehaltene Taste",
+                        crate::i18n::text("Gehaltene Taste"),
                     );
                 });
-            ui.checkbox(&mut cfg.line3_mapping, "Tastenbelegung anzeigen");
-            ui.checkbox(&mut cfg.line3_label, "Aktionsname anzeigen");
+            ui.checkbox(&mut cfg.line3_mapping, crate::i18n::text("Tastenbelegung anzeigen"));
+            ui.checkbox(&mut cfg.line3_label, crate::i18n::text("Aktionsname anzeigen"));
         });
     }
     if let Ok(mut data) = live.lock() {
@@ -109,7 +109,7 @@ pub(super) fn show(
             let countdown = cfg.applet == Applet::Countdown;
             if countdown {
                 ui.horizontal(|ui| {
-                    ui.label("Dauer (Sekunden):");
+                    ui.label(crate::i18n::text("Dauer (Sekunden):"));
                     ui.add_enabled(
                         !data.countdown.running(),
                         egui::DragValue::new(&mut cfg.countdown_seconds).range(1..=86_400),
@@ -148,7 +148,7 @@ pub(super) fn show(
                     .button(if timer.running() {
                         "Pause"
                     } else if countdown && seconds == 0 {
-                        "Neu starten"
+                        crate::i18n::text("Neu starten")
                     } else {
                         "Start"
                     })
@@ -163,18 +163,18 @@ pub(super) fn show(
                         timer.start(now);
                     }
                 }
-                if ui.button("Zurücksetzen").clicked() {
+                if ui.button(crate::i18n::text("Zurücksetzen")).clicked() {
                     timer.reset();
                 }
                 ui.label(if countdown && seconds == 0 {
-                    "Abgelaufen"
+                    crate::i18n::text("Abgelaufen")
                 } else if timer.running() {
-                    "Läuft"
+                    crate::i18n::text("Läuft")
                 } else {
-                    "Pausiert"
+                    crate::i18n::text("Pausiert")
                 });
             });
-            ui.weak("Läuft auch beim Wechsel des Applets oder des Anwendungsbereichs weiter.");
+            ui.weak(crate::i18n::text("Läuft auch beim Wechsel des Applets oder des Anwendungsbereichs weiter."));
         }
         match cfg.applet {
             Applet::Clock => {
@@ -185,19 +185,18 @@ pub(super) fn show(
                     data.system
                         .cpu
                         .map(|p| format!("CPU: {p:.0} %"))
-                        .unwrap_or_else(|| "CPU: Messung wird vorbereitet …".into()),
+                        .unwrap_or_else(|| crate::i18n::text("CPU: Messung wird vorbereitet …").into()),
                 );
                 ui.label(
                     data.system
                         .ram
                         .map(|(u, t)| {
-                            format!(
-                                "RAM: {:.1} von {:.1} GB belegt",
+                            crate::tr_format!("RAM: {:.1} von {:.1} GB belegt", "RAM: {:.1} of {:.1} GB used",
                                 u as f64 / 1_073_741_824.0,
                                 t as f64 / 1_073_741_824.0
                             )
                         })
-                        .unwrap_or_else(|| "RAM: nicht verfügbar".into()),
+                        .unwrap_or_else(|| crate::i18n::text("RAM: nicht verfügbar").into()),
                 );
             }
             Applet::Temperatures => {
@@ -206,26 +205,26 @@ pub(super) fn show(
                     ui.label(format!("{}: {:.1} °C", reading.label, reading.celsius))
                         .on_hover_text(&reading.sensor);
                 }
-                ui.weak("Das Display zeigt die ersten vier freigegebenen Temperaturen.");
+                ui.weak(crate::i18n::text("Das Display zeigt die ersten vier freigegebenen Temperaturen."));
                 #[cfg(windows)]
                 ui.weak(
-                    "Weitere Werte in HWiNFO unter Sensor-Einstellungen → HWiNFO Gadget freigeben.",
+                    crate::i18n::text("Weitere Werte in HWiNFO unter Sensor-Einstellungen → HWiNFO Gadget freigeben."),
                 );
                 #[cfg(target_os = "linux")]
-                ui.weak("Die verfügbaren Temperaturen werden automatisch aus den Linux-Hardwaresensoren gelesen.");
+                ui.weak(crate::i18n::text("Die verfügbaren Temperaturen werden automatisch aus den Linux-Hardwaresensoren gelesen."));
             }
             Applet::Media => {
                 ui.label(&data.media.title);
                 ui.label(&data.media.artist);
                 ui.label(&data.media.status);
-                ui.weak(if cfg!(windows) { "Zeigt Medienprogramme, die ihre Wiedergabe an Windows melden." }
-                    else { "Zeigt MPRIS-Medienprogramme. Dafür muss playerctl installiert sein." });
+                ui.weak(if cfg!(windows) { crate::i18n::text("Zeigt Medienprogramme, die ihre Wiedergabe an Windows melden.") }
+                    else { crate::i18n::text("Zeigt MPRIS-Medienprogramme. Dafür muss playerctl installiert sein.") });
             }
             _ => {}
         }
         ui.add_space(16.0);
         ui.separator();
-        ui.label("Live-Vorschau · G13 LCD · 160 × 43 Pixel");
+        ui.label(crate::i18n::text("Live-Vorschau · G13 LCD · 160 × 43 Pixel"));
         ui.add_space(8.0);
         let scale = (ui.available_width() / lcd::LCD_W as f32)
             .clamp(1.0, 4.0)
@@ -250,7 +249,7 @@ pub(super) fn show(
     }
     let retry = if let Some(error) = save_error.as_ref() {
         ui.colored_label(ui.visuals().error_fg_color, error);
-        ui.button("Speichern erneut versuchen").clicked()
+        ui.button(crate::i18n::text("Speichern erneut versuchen")).clicked()
     } else {
         false
     };
@@ -268,11 +267,11 @@ pub(super) fn show(
             *save_error = set
                 .persist_lcd()
                 .err()
-                .map(|e| format!("Display-Einstellungen konnten nicht gespeichert werden: {e:#}"));
+                .map(|e| crate::tr_format!("Display-Einstellungen konnten nicht gespeichert werden: {e:#}", "Could not save display settings: {e:#}"));
         }
     }
     ui.add_space(8.0);
-    ui.weak("Applet-Auswahl und Anzeigeeinstellungen werden automatisch gespeichert.");
+    ui.weak(crate::i18n::text("Applet-Auswahl und Anzeigeeinstellungen werden automatisch gespeichert."));
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(150));
 }

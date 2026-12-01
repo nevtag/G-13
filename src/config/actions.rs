@@ -89,11 +89,11 @@ impl Binding {
         if let Some(double) = self.double_click.as_ref().filter(|d| d.enabled) {
             if !(MIN_DOUBLE_MS..=MAX_DOUBLE_MS).contains(&double.window_ms) {
                 bail!(
-                    "Doppelklick-Zeit muss zwischen {MIN_DOUBLE_MS} und {MAX_DOUBLE_MS} ms liegen."
+                    crate::tr_format!("Doppelklick-Zeit muss zwischen {MIN_DOUBLE_MS} und {MAX_DOUBLE_MS} ms liegen.", "Double-click time must be between {MIN_DOUBLE_MS} and {MAX_DOUBLE_MS} ms.")
                 );
             }
             if double.action.is_empty() {
-                bail!("Bitte eine Doppelklick-Aktion festlegen.");
+                bail!(crate::tr_format!("Bitte eine Doppelklick-Aktion festlegen.", "Please choose a double-click action."));
             }
             double.action.validate()?;
         }
@@ -110,8 +110,8 @@ impl BindingAction {
             Self::Macro {
                 steps,
                 loop_while_held,
-            } => format!(
-                "Makro · {}{}",
+            } => crate::tr_format!(
+                "Makro · {}{}", "Macro · {}{}",
                 steps.len(),
                 if *loop_while_held { " ↻" } else { "" }
             ),
@@ -122,7 +122,7 @@ impl BindingAction {
         let check = |keys: &str| -> Result<()> {
             let combo = KeyCombo::parse(keys)?;
             if combo.key.as_ref().is_some_and(|k| !valid.contains_key(k)) {
-                bail!("Unbekannte Taste: {keys}");
+                bail!(crate::tr_format!("Unbekannte Taste: {keys}", "Unknown key: {keys}"));
             }
             Ok(())
         };
@@ -131,12 +131,12 @@ impl BindingAction {
             Self::Key { keys } => check(keys),
             Self::Macro { steps, .. } => {
                 if steps.is_empty() || steps.len() > MAX_STEPS {
-                    bail!("Ein Makro benötigt 1 bis {MAX_STEPS} Schritte.");
+                    bail!(crate::tr_format!("Ein Makro benötigt 1 bis {MAX_STEPS} Schritte.", "A macro requires 1 to {MAX_STEPS} steps."));
                 }
                 for (i, step) in steps.iter().enumerate() {
-                    check(&step.keys).map_err(|e| anyhow::anyhow!("Schritt {}: {e}", i + 1))?;
+                    check(&step.keys).map_err(|e| anyhow::anyhow!(crate::tr_format!("Schritt {}: {e}", "Step {}: {e}", i + 1)))?;
                     if step.pause_ms > MAX_PAUSE_MS {
-                        bail!("Pause in Schritt {} ist zu lang.", i + 1);
+                        bail!(crate::tr_format!("Pause in Schritt {} ist zu lang.", "Pause in step {} is too long.", i + 1));
                     }
                 }
                 Ok(())

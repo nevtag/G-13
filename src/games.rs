@@ -92,15 +92,15 @@ impl GameProfiles {
 
     pub fn title(&self) -> &str {
         self.current()
-            .map_or("Standardbelegung", |link| self.display_name(link))
+            .map_or(crate::i18n::text("Standardbelegung"), |link| self.display_name(link))
     }
     pub fn status(&self) -> String {
         let mode = if self.locked {
-            "Verriegelt"
+            crate::i18n::text("Verriegelt")
         } else if self.selected != self.detected {
-            "Manuell"
+            crate::i18n::text("Manuell")
         } else {
-            "Automatisch"
+            crate::i18n::text("Automatisch")
         };
         format!("{mode} · {}", self.title())
     }
@@ -173,7 +173,7 @@ pub fn save_links(config: &Path, links: &[GameLink]) -> Result<()> {
         table["executable"] = value(
             game.executable
                 .to_str()
-                .context("Programmpfad ist kein gültiger Text")?,
+                .context(crate::i18n::text("Programmpfad ist kein gültiger Text"))?,
         );
         table["profile"] = value(&game.profile);
         tables.push(table);
@@ -183,11 +183,11 @@ pub fn save_links(config: &Path, links: &[GameLink]) -> Result<()> {
     } else {
         doc["games"] = Item::ArrayOfTables(tables);
     }
-    std::fs::write(config, doc.to_string()).context("Spielverknüpfungen speichern")
+    std::fs::write(config, doc.to_string()).context(crate::i18n::text("Spielverknüpfungen speichern"))
 }
 
 pub fn link_game(links: &mut Vec<GameLink>, exe: PathBuf, profile: String) -> Result<()> {
-    let executable = exe.canonicalize().context("Spielprogramm öffnen")?;
+    let executable = exe.canonicalize().context(crate::i18n::text("Spielprogramm öffnen"))?;
     if let Some(link) = links
         .iter_mut()
         .find(|link| same_executable(&link.executable, &executable))
@@ -196,7 +196,7 @@ pub fn link_game(links: &mut Vec<GameLink>, exe: PathBuf, profile: String) -> Re
     } else {
         let name = exe
             .file_stem()
-            .context("Spielname fehlt")?
+            .context(crate::i18n::text("Spielname fehlt"))?
             .to_string_lossy()
             .into_owned();
         links.push(GameLink {

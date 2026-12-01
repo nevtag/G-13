@@ -99,7 +99,7 @@ impl ColorWheel {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, side), Sense::click_and_drag());
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Farbkreis und Farbdreieck")
+            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, crate::i18n::text("Farbkreis und Farbdreieck"))
         });
         let center = rect.center();
         let outer = side * 0.46;
@@ -194,7 +194,7 @@ impl ColorWheel {
         marker(&painter, point_from_sv(self.hsv.s, self.hsv.v, t), 4.0);
 
         let mut rgb = [color.0, color.1, color.2];
-        for (i, name) in ["Rot", "Grün", "Blau"].iter().enumerate() {
+        for (i, name) in [crate::i18n::text("Rot"), crate::i18n::text("Grün"), crate::i18n::text("Blau")].iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.add_sized([38.0, 20.0], egui::Label::new(*name));
                 ui.add(egui::Slider::new(&mut rgb[i], 0..=255));
@@ -224,7 +224,7 @@ impl ColorWheel {
         if Color::from_hex(&self.hex).is_none() {
             ui.colored_label(
                 ui.visuals().error_fg_color,
-                "Sechs Hex-Ziffern eingeben, z. B. #00AAFF.",
+                crate::i18n::text("Sechs Hex-Ziffern eingeben, z. B. #00AAFF."),
             );
         }
         *color != original
@@ -278,7 +278,7 @@ impl ColorWheel {
                         egui::WidgetInfo::labeled(
                             egui::WidgetType::Button,
                             true,
-                            format!("Farbe {}", c.to_hex()),
+                            crate::tr_format!("Farbe {}", "Color {}", c.to_hex()),
                         )
                     });
                     if response.on_hover_text(c.to_hex()).clicked() {

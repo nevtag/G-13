@@ -1522,7 +1522,7 @@ dependencies = [
 
 [[package]]
 name = "g13-driver"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "eframe",

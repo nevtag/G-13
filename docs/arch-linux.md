@@ -1,15 +1,15 @@
 # G13 Control unter Arch Linux
 
-Das Paket `g13-control-0.4.1-1-x86_64.pkg.tar.zst` enthält G13 Control für eine
+Das Paket `g13-control-0.4.4-1-x86_64.pkg.tar.zst` enthält G13 Control für eine
 grafische X11- oder Wayland-Sitzung unter Arch Linux auf x86_64. Es verwendet
-dieselbe Programmdatei wie Debian-Paket 0.4.1-1 auf dem NAS. Archiv, Dateirechte
+dieselbe Programmdatei wie Debian-Paket 0.4.4-1 auf dem NAS. Archiv, Dateirechte
 und Architektur wurden geprüft. Der Praxistest unter Arch steht aus.
 
 Im Ordner mit dem Paket ausführen:
 
 ```sh
-sha256sum -c g13-control-0.4.1-1-x86_64.pkg.tar.zst.sha256
-sudo pacman -U ./g13-control-0.4.1-1-x86_64.pkg.tar.zst
+sha256sum -c g13-control-0.4.4-1-x86_64.pkg.tar.zst.sha256
+sudo pacman -U ./g13-control-0.4.4-1-x86_64.pkg.tar.zst
 ```
 
 Das Paket ist lokal gebaut und unsigniert. Nach der Installation **G13 Control**

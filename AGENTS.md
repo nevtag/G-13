@@ -3,8 +3,8 @@
 The primary checkout is \\NAS\filestore\Projekte\G-13. Work in this directory.
 
 G13 Control has a Rust egui desktop application for Windows and Linux. Windows uses
-SendInput and Linux uses uinput. The current Windows package is 0.4.3 and the
-Linux packages are 0.4.1. The application has no built-in updater.
+SendInput and Linux uses uinput. The current Windows package is 0.4.4 and the
+Linux packages are 0.4.4. The application has no built-in updater.
 
 ## Build and verification
 

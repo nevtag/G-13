@@ -13,7 +13,7 @@ async function publish(relative, data) {
   await rename(staged, target);
 }
 const [exe, setup, versionFile] = await Promise.all([
-  readFile(join(root, 'target/release/g13-driver.exe')),
+  readFile(join(process.env.CARGO_TARGET_DIR || join(root, 'target'), 'release/g13-driver.exe')),
   readFile(join(dist, 'Setup.exe')),
   readFile(join(root, 'version.txt'), 'utf8'),
 ]);

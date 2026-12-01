@@ -68,12 +68,12 @@ fn read_source(key: &RegKey) -> Option<TemperatureData> {
     }
     if readings.is_empty() {
         return Some(unavailable(
-            "In HWiNFO sind keine Temperaturwerte für das Gadget freigegeben.",
+            crate::i18n::text("In HWiNFO sind keine Temperaturwerte für das Gadget freigegeben."),
         ));
     }
     Some(TemperatureData {
         readings,
-        status: "Quelle: HWiNFO".into(),
+        status: crate::i18n::text("Quelle: HWiNFO").into(),
     })
 }
 
@@ -90,7 +90,7 @@ fn sample() -> TemperatureData {
             }
         }
     }
-    empty.unwrap_or_else(|| unavailable("Keine aktuellen HWiNFO-Temperaturdaten verfügbar."))
+    empty.unwrap_or_else(|| unavailable(crate::i18n::text("Keine aktuellen HWiNFO-Temperaturdaten verfügbar.")))
 }
 
 pub fn spawn_reader(live: Arc<Mutex<crate::lcd::applets::Live>>) {

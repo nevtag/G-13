@@ -1,6 +1,6 @@
 # Local build from the project checkout, run makepkg in packaging/arch.
 pkgname=g13-control
-pkgver=0.4.1
+pkgver=0.4.4
 pkgrel=1
 pkgdesc='Configure Logitech G13 keys, macros, lighting and LCD'
 arch=('x86_64')

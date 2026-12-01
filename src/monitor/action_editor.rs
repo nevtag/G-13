@@ -10,7 +10,7 @@ pub fn summary(binding: &Binding) -> String {
     let single = binding.action.summary();
     if binding.double_click.as_ref().is_some_and(|d| d.enabled) {
         if single.trim().is_empty() {
-            "Doppelklick".into()
+            crate::i18n::text("Doppelklick").into()
         } else {
             format!("{single} · 2×")
         }
@@ -27,15 +27,15 @@ pub fn row(ui: &mut egui::Ui, name: &str, binding: &mut Binding, label: &mut Str
         });
 }
 pub fn edit(ui: &mut egui::Ui, binding: &mut Binding, label: &mut String) {
-    design::caption(ui, "NAME DER AKTION");
-    design::field(ui, label, "z. B. Nachladen");
+    design::caption(ui, crate::i18n::text("NAME DER AKTION"));
+    design::field(ui, label, crate::i18n::text("z. B. Nachladen"));
     ui.add_space(6.);
     design::caption(
         ui,
         if binding.double_click.as_ref().is_some_and(|d| d.enabled) {
-            "EINZELKLICK"
+            crate::i18n::text("EINZELKLICK")
         } else {
-            "FUNKTION"
+            crate::i18n::text("FUNKTION")
         },
     );
     ui.push_id("single-action", |ui| action(ui, &mut binding.action));
@@ -52,7 +52,7 @@ pub fn edit(ui: &mut egui::Ui, binding: &mut Binding, label: &mut String) {
                 egui::WidgetType::Checkbox,
                 ui.is_enabled(),
                 enabled,
-                "Doppelklick",
+                crate::i18n::text("Doppelklick"),
             )
         });
         let fill = if enabled {
@@ -79,7 +79,7 @@ pub fn edit(ui: &mut egui::Ui, binding: &mut Binding, label: &mut String) {
             },
         );
         if ui
-            .add(egui::Label::new("Doppelklick").sense(egui::Sense::click()))
+            .add(egui::Label::new(crate::i18n::text("Doppelklick")).sense(egui::Sense::click()))
             .clicked()
         {
             enabled = !enabled;
@@ -93,7 +93,7 @@ pub fn edit(ui: &mut egui::Ui, binding: &mut Binding, label: &mut String) {
     }
     if let Some(double) = binding.double_click.as_mut().filter(|d| d.enabled) {
         ui.horizontal(|ui| {
-            ui.label("Zeitfenster");
+            ui.label(crate::i18n::text("Zeitfenster"));
             ui.add(
                 egui::DragValue::new(&mut double.window_ms)
                     .range(MIN_DOUBLE_MS..=MAX_DOUBLE_MS)
@@ -101,8 +101,8 @@ pub fn edit(ui: &mut egui::Ui, binding: &mut Binding, label: &mut String) {
                     .speed(10.),
             );
         });
-        ui.small("Der erste Tastendruck löst die normale Aktion sofort aus. Ein zweiter Tastendruck innerhalb des Zeitfensters löst die Doppelklick-Aktion aus.");
-        design::caption(ui, "DOPPELKLICK-AKTION");
+        ui.small(crate::i18n::text("Der erste Tastendruck löst die normale Aktion sofort aus. Ein zweiter Tastendruck innerhalb des Zeitfensters löst die Doppelklick-Aktion aus."));
+        design::caption(ui, crate::i18n::text("DOPPELKLICK-AKTION"));
         ui.push_id("double-action", |ui| action(ui, &mut double.action));
     }
     if let Err(e) = binding.validate() {
@@ -112,7 +112,7 @@ pub fn edit(ui: &mut egui::Ui, binding: &mut Binding, label: &mut String) {
     if ui
         .add_sized(
             [ui.available_width(), 36.],
-            egui::Button::new("Belegung leeren"),
+            egui::Button::new(crate::i18n::text("Belegung leeren")),
         )
         .clicked()
     {
@@ -124,10 +124,10 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
     let mut is_macro = matches!(action, BindingAction::Macro { .. });
     egui::ComboBox::from_id_salt("kind")
         .width(ui.available_width())
-        .selected_text(if is_macro { "Makro" } else { "Normale Taste" })
+        .selected_text(if is_macro { crate::i18n::text("Makro") } else { crate::i18n::text("Normale Taste") })
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut is_macro, false, "Normale Taste");
-            ui.selectable_value(&mut is_macro, true, "Makro");
+            ui.selectable_value(&mut is_macro, false, crate::i18n::text("Normale Taste"));
+            ui.selectable_value(&mut is_macro, true, crate::i18n::text("Makro"));
         });
     if is_macro != matches!(action, BindingAction::Macro { .. }) {
         *action = if is_macro {
@@ -142,7 +142,7 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
     match action {
         BindingAction::Key { keys } => {
             key_field(ui, keys);
-            ui.small("Wird beim Halten gedrückt gehalten und automatisch wiederholt. Modifier bleiben gehalten; Medientasten werden einmal ausgelöst.");
+            ui.small(crate::i18n::text("Wird beim Halten gedrückt gehalten und automatisch wiederholt. Modifier bleiben gehalten; Medientasten werden einmal ausgelöst."));
         }
         BindingAction::Macro {
             steps,
@@ -151,19 +151,19 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
             egui::ComboBox::from_id_salt("macro-mode")
                 .width(ui.available_width())
                 .selected_text(if *loop_while_held {
-                    "Loop · solange gehalten"
+                    crate::i18n::text("Loop · solange gehalten")
                 } else {
-                    "Einmal"
+                    crate::i18n::text("Einmal")
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(loop_while_held, false, "Einmal");
-                    ui.selectable_value(loop_while_held, true, "Loop · solange gehalten");
+                    ui.selectable_value(loop_while_held, false, crate::i18n::text("Einmal"));
+                    ui.selectable_value(loop_while_held, true, crate::i18n::text("Loop · solange gehalten"));
                 });
             ui.small(
-                "Jeder Schritt drückt die Kombination kurz. Danach folgt die eingestellte Pause.",
+                crate::i18n::text("Jeder Schritt drückt die Kombination kurz. Danach folgt die eingestellte Pause."),
             );
             if *loop_while_held {
-                ui.small("Loslassen stoppt den Loop sofort. Die letzte Pause gilt auch vor dem nächsten Durchlauf.");
+                ui.small(crate::i18n::text("Loslassen stoppt den Loop sofort. Die letzte Pause gilt auch vor dem nächsten Durchlauf."));
             }
             let mut remove = None;
             let mut swap = None;
@@ -174,13 +174,13 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
                         .inner_margin(8)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(format!("Schritt {}", i + 1));
+                                ui.label(crate::tr_format!("Schritt {}", "Step {}", i + 1));
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         if ui
                                             .small_button("×")
-                                            .on_hover_text("Schritt entfernen")
+                                            .on_hover_text(crate::i18n::text("Schritt entfernen"))
                                             .clicked()
                                         {
                                             remove = Some(i);
@@ -190,14 +190,14 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
                                                 i + 1 < count,
                                                 egui::Button::new("↓").small(),
                                             )
-                                            .on_hover_text("Nach unten")
+                                            .on_hover_text(crate::i18n::text("Nach unten"))
                                             .clicked()
                                         {
                                             swap = Some((i, i + 1));
                                         }
                                         if ui
                                             .add_enabled(i > 0, egui::Button::new("↑").small())
-                                            .on_hover_text("Nach oben")
+                                            .on_hover_text(crate::i18n::text("Nach oben"))
                                             .clicked()
                                         {
                                             swap = Some((i, i - 1));
@@ -207,7 +207,7 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
                             });
                             key_field(ui, &mut step.keys);
                             ui.horizontal(|ui| {
-                                ui.label("Pause danach");
+                                ui.label(crate::i18n::text("Pause danach"));
                                 ui.add(
                                     egui::DragValue::new(&mut step.pause_ms)
                                         .range(0..=MAX_PAUSE_MS)
@@ -226,7 +226,7 @@ fn action(ui: &mut egui::Ui, action: &mut BindingAction) {
             if ui
                 .add_enabled(
                     steps.len() < MAX_STEPS,
-                    egui::Button::new("+ Schritt hinzufügen"),
+                    egui::Button::new(crate::i18n::text("+ Schritt hinzufügen")),
                 )
                 .clicked()
             {
@@ -263,9 +263,9 @@ fn key_field(ui: &mut egui::Ui, keys: &mut String) {
         preview
             .as_deref()
             .map(display)
-            .unwrap_or_else(|| "Tastenkombination drücken …".into())
+            .unwrap_or_else(|| crate::i18n::text("Tastenkombination drücken …").into())
     } else if keys.is_empty() {
-        "Klicken und Taste drücken …".into()
+        crate::i18n::text("Klicken und Taste drücken …").into()
     } else {
         display(keys)
     };
@@ -273,9 +273,9 @@ fn key_field(ui: &mut egui::Ui, keys: &mut String) {
         .selected(recording)
         .min_size(egui::vec2(ui.available_width(), 40.));
     let capture_hint = if cfg!(windows) {
-        "Klicken, Kombination drücken und loslassen. Linke und rechte Modifier werden getrennt erkannt."
+        crate::i18n::text("Klicken, Kombination drücken und loslassen. Linke und rechte Modifier werden getrennt erkannt.")
     } else {
-        "Klicken, Kombination drücken und loslassen. Die Modifier-Seite anschließend unter Links/Rechts auswählen."
+        crate::i18n::text("Klicken, Kombination drücken und loslassen. Die Modifier-Seite anschließend unter Links/Rechts auswählen.")
     };
     if ui.add(button).on_hover_text(capture_hint).clicked() {
         if recording {capture::cancel(id.value());}
@@ -287,36 +287,36 @@ fn key_field(ui: &mut egui::Ui, keys: &mut String) {
         }
     }
     ui.horizontal(|ui| {
-        ui.menu_button("Als Text eingeben", |ui| {
+        ui.menu_button(crate::i18n::text("Als Text eingeben"), |ui| {
             capture::cancel(id.value());
             ui.set_min_width(240.);
             ui.add(egui::TextEdit::singleline(keys).hint_text("lshift+w / rctrl+w"));
-            ui.small("L/R: lshift, rshift, lctrl, rctrl (auch lstrg/rstrg).");
+            ui.small(crate::i18n::text("L/R: lshift, rshift, lctrl, rctrl (auch lstrg/rstrg)."));
         });
-        if recording && ui.small_button("Abbrechen").clicked() {
+        if recording && ui.small_button(crate::i18n::text("Abbrechen")).clicked() {
             capture::cancel(id.value());
         }
         #[cfg(target_os = "linux")]
-        ui.menu_button("Links/Rechts", |ui| {
+        ui.menu_button(crate::i18n::text("Links/Rechts"), |ui| {
             if let Ok(mut combo) = KeyCombo::parse(keys) {
                 use crate::injector::Modifier;
                 let mut changed = false;
                 for modifier in &mut combo.modifiers {
                     let (left, right, name) = match modifier {
-                        Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => (Modifier::LeftCtrl, Modifier::RightCtrl,"Strg"),
+                        Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => (Modifier::LeftCtrl, Modifier::RightCtrl,crate::i18n::text("Strg")),
                         Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => (Modifier::LeftShift, Modifier::RightShift,"Shift"),
                         Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => (Modifier::LeftAlt, Modifier::RightAlt,"Alt"),
                         _ => (Modifier::LeftWindows, Modifier::RightWindows,"Super"),
                     };
                     ui.horizontal(|ui| {
                         ui.label(name);
-                        changed |= ui.selectable_value(modifier,left,"Links").changed();
-                        changed |= ui.selectable_value(modifier,right,"Rechts").changed();
+                        changed |= ui.selectable_value(modifier,left,crate::i18n::text("Links")).changed();
+                        changed |= ui.selectable_value(modifier,right,crate::i18n::text("Rechts")).changed();
                     });
                 }
                 if changed { *keys = combo.display(); }
             }
-            ui.small("Die Aufnahme setzt Modifier zunächst auf Links. Hier kannst Du Rechts wählen.");
+            ui.small(crate::i18n::text("Die Aufnahme setzt Modifier zunächst auf Links. Hier kannst Du Rechts wählen."));
         });
     });
     if let Some(error) = ui

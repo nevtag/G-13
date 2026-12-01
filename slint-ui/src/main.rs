@@ -1,5 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![allow(dead_code)]
+#[path = "../../src/i18n.rs"]
+mod i18n;
+#[cfg_attr(windows, path = "../../src/app_paths.rs")]
+#[cfg_attr(target_os = "linux", path = "../../src/injector/linux_paths.rs")]
+mod app_paths;
 #[path = "injector/appearance.rs"]
 mod appearance;
 #[path = "../../src/monitor/artwork.rs"]
@@ -204,6 +209,7 @@ fn usb_present() -> bool {
         .unwrap_or(false)
 }
 fn main() -> anyhow::Result<()> {
+    i18n::init();
     std::env::set_var("SLINT_BACKEND", "winit-software");
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

@@ -13,7 +13,8 @@ pub fn clock() -> ClockData {
     unsafe {
         GetLocalTime(&mut time);
     }
-    let day = ["SO", "MO", "DI", "MI", "DO", "FR", "SA"]
+    let days = if crate::i18n::is_english() { ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] } else { ["SO", "MO", "DI", "MI", "DO", "FR", "SA"] };
+    let day = days
         .get(time.wDayOfWeek as usize)
         .copied()
         .unwrap_or("");
@@ -75,7 +76,7 @@ pub fn media() -> windows::core::Result<MediaData> {
         Ok(session) => session,
         Err(e) if e.code().0 == 0 || e.code().0 == 0x80004003u32 as i32 => {
             return Ok(MediaData {
-                status: "Keine aktive Wiedergabe".into(),
+                status: crate::i18n::text("Keine aktive Wiedergabe").into(),
                 ..Default::default()
             })
         }
@@ -87,11 +88,11 @@ pub fn media() -> windows::core::Result<MediaData> {
         title: properties.Title()?.to_string_lossy(),
         artist: properties.Artist()?.to_string_lossy(),
         status: if status == Status::Playing {
-            "Wiedergabe"
+            crate::i18n::text("Wiedergabe")
         } else if status == Status::Paused {
-            "Pausiert"
+            crate::i18n::text("Pausiert")
         } else {
-            "Angehalten"
+            crate::i18n::text("Angehalten")
         }
         .into(),
     })
@@ -112,12 +113,12 @@ pub fn spawn_media_reader(
             if selected {
                 let data = if init.is_err() {
                     MediaData {
-                        status: "Medienzugriff nicht verfügbar".into(),
+                        status: crate::i18n::text("Medienzugriff nicht verfügbar").into(),
                         ..Default::default()
                     }
                 } else {
                     media().unwrap_or_else(|e| MediaData {
-                        status: format!("Medienfehler: {}", e.code()),
+                        status: crate::tr_format!("Medienfehler: {}", "Media error: {}", e.code()),
                         ..Default::default()
                     })
                 };

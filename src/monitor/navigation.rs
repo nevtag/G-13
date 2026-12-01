@@ -54,6 +54,7 @@ impl Navigation {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for (i, (tab, label)) in TABS.into_iter().enumerate() {
+                        let label = crate::i18n::text(label);
                         let (rect, response) =
                             ui.allocate_exact_size(Vec2::new(width, 72.0), Sense::click());
                         if response.clicked() {

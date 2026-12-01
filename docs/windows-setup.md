@@ -28,7 +28,7 @@ New installations receive `packaging/defaults` under
 over nor reset. The data and its directory setting remain after uninstall.
 Defaults are bundled separately from the developer's live profiles.
 
-Install newer releases by running Setup. Version 0.4.3 removes the in-app
+Install newer releases by running Setup. Version 0.4.4 removes the in-app
 updater and clears its former UpdateDirectory registry value during installation.
 
 Close G13 Control through its tray menu before installation or uninstall; the
@@ -38,3 +38,7 @@ and EXE are currently unsigned. No device drivers are installed by Setup.
 The existing release workflow may also invoke `ISCC /DAppVersion=<version>
 packaging/g13-driver.iss` directly; that keeps its versioned installer filename
 in the repository root.
+
+## Sprache
+
+Unter **Einstellungen → Sprache / Settings → Language** Deutsch oder English wählen. Die Auswahl gilt sofort und wird im Benutzerkonto unter `HKCU\Software\G13Control`, Wert `Language` (`de` / `en`), gespeichert. Ohne gespeicherte Auswahl startet die Oberfläche auf Deutsch.

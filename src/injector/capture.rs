@@ -116,7 +116,7 @@ mod linux_capture {
     struct Session { owner: u64, recorder: Recorder, started: Instant, finished: Option<String> }
     static SESSION: LazyLock<Mutex<Option<Session>>> = LazyLock::new(|| Mutex::new(None));
     pub fn start(owner: u64) -> Result<(), String> {
-        *SESSION.lock().map_err(|_| "Tastenerfassung gesperrt")? = Some(Session {
+        *SESSION.lock().map_err(|_| crate::i18n::text("Tastenerfassung gesperrt"))? = Some(Session {
             owner, recorder: Recorder::default(), started: Instant::now(), finished: None,
         });
         Ok(())
@@ -305,12 +305,12 @@ mod native {
         let window = unsafe { GetActiveWindow() };
         if window.is_null() {
             return Err(
-                "Bitte das G13-Fenster aktivieren und das Tastenfeld erneut anklicken.".into(),
+                crate::i18n::text("Bitte das G13-Fenster aktivieren und das Tastenfeld erneut anklicken.").into(),
             );
         }
         if unsafe { SetWindowSubclass(window, Some(window_input), SUBCLASS_ID, 0) } == 0 {
-            return Err(format!(
-                "Tastenerfassung konnte nicht gestartet werden (Windows-Fehler {}).",
+            return Err(crate::tr_format!(
+                "Tastenerfassung konnte nicht gestartet werden (Windows-Fehler {}).", "Could not start key capture (Windows error {}).",
                 unsafe { GetLastError() }
             ));
         }
@@ -322,7 +322,7 @@ mod native {
         }
         let mut shared = SHARED
             .lock()
-            .map_err(|_| "Tastenerfassung nicht verfügbar.".to_string())?;
+            .map_err(|_| crate::i18n::text("Tastenerfassung nicht verfügbar.").to_string())?;
         shared.active = Some(Active {
             id,
             window: window as usize,

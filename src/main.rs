@@ -14,6 +14,7 @@ mod dispatcher;
 mod g13_glyphs;
 mod games;
 mod icon;
+mod i18n;
 mod injector;
 mod joystick;
 mod lcd;
@@ -46,6 +47,7 @@ fn main() -> Result<()> {
     }
 
     env_logger::init();
+    i18n::init();
     log::info!("g13-driver v{}", env!("G13_VERSION"));
 
     let result = run(headless, minimized, restart);
@@ -53,7 +55,7 @@ fn main() -> Result<()> {
         log::error!("G13 startup failed: {error:#}");
         if !headless {
             rfd::MessageDialog::new()
-                .set_title("G13 Control konnte nicht gestartet werden")
+                .set_title(crate::i18n::text("G13 Control konnte nicht gestartet werden"))
                 .set_description(format!("{error:#}"))
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -112,9 +114,9 @@ fn launch(headless: bool, minimized: bool) -> Result<()> {
             Err(error) if headless => return Err(error),
             Err(error) => {
                 let choice = rfd::MessageDialog::new()
-                    .set_title("G13-Arbeitsverzeichnis auswählen")
-                    .set_description(format!(
-                        "{error:#}\n\nWähle den Ordner mit config.toml und Deinen Profilen."
+                    .set_title(crate::i18n::text("G13-Arbeitsverzeichnis auswählen"))
+                    .set_description(crate::tr_format!(
+                        "{error:#}\n\nWähle den Ordner mit config.toml und Deinen Profilen.", "{error:#}\n\nChoose the folder containing config.toml and your profiles."
                     ))
                     .set_buttons(rfd::MessageButtons::OkCancel)
                     .show();
@@ -122,7 +124,7 @@ fn launch(headless: bool, minimized: bool) -> Result<()> {
                     return Ok(());
                 }
                 let Some(directory) = rfd::FileDialog::new()
-                    .set_title("G13-Arbeitsverzeichnis (mit config.toml)")
+                    .set_title(crate::i18n::text("G13-Arbeitsverzeichnis (mit config.toml)"))
                     .pick_folder()
                 else {
                     return Ok(());
@@ -131,7 +133,7 @@ fn launch(headless: bool, minimized: bool) -> Result<()> {
                     Ok(directory) => break directory.join("config.toml"),
                     Err(error) => {
                         rfd::MessageDialog::new()
-                            .set_title("G13-Arbeitsverzeichnis nicht übernommen")
+                            .set_title(crate::i18n::text("G13-Arbeitsverzeichnis nicht übernommen"))
                             .set_description(format!("{error:#}"))
                             .set_level(rfd::MessageLevel::Error)
                             .show();

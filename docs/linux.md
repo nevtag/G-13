@@ -1,6 +1,6 @@
 # G13 Control unter Linux
 
-Version 0.4.1: native Linux-Anwendung mit der bestehenden egui-Oberfläche.
+Version 0.4.4: native Linux-Anwendung mit der bestehenden egui-Oberfläche.
 Das Paket ist für Debian/Ubuntu auf **amd64** bestimmt (kein ARM/Raspberry Pi).
 Vorgesehen für Debian 12 oder neuer bzw. Ubuntu 22.04 oder neuer mit grafischer
 Benutzersitzung. Der Cross-Build verwendet die glibc-2.31-Basis.
@@ -12,13 +12,13 @@ wurden hier **nicht unter Linux ausgeführt**. Der Benutzer übernimmt diese Tes
 Im Ordner mit dem Paket:
 
 ```sh
-sudo apt install ./g13-control_0.4.1-1_amd64.deb
+sudo apt install ./g13-control_0.4.4-1_amd64.deb
 ```
 
 `apt` installiert auch die benötigten Bibliotheken. Mit `dpkg` geht es ebenfalls:
 
 ```sh
-sudo dpkg -i g13-control_0.4.1-1_amd64.deb
+sudo dpkg -i g13-control_0.4.4-1_amd64.deb
 sudo apt --fix-broken install
 ```
 
@@ -38,7 +38,8 @@ wieder freigegeben. Es ist kein Logitech-/WinUSB-/Zadig-Treiber erforderlich.
 ## Profile und Einstellungen
 
 - Daten: `$XDG_DATA_HOME/g13-control`, normalerweise `~/.local/share/g13-control`.
-- Arbeitsverzeichnis und Tastaturlayout: `$XDG_CONFIG_HOME/g13-control/settings.toml`,
+- Sprache: **Einstellungen → Sprache / Settings → Language**, Deutsch oder English. Die Auswahl wirkt sofort und bleibt nach Neustart erhalten.
+- Arbeitsverzeichnis, Sprache und Tastaturlayout: `$XDG_CONFIG_HOME/g13-control/settings.toml`,
   normalerweise `~/.config/g13-control/settings.toml`.
 - Autostart: in **Einstellungen → Bei der Anmeldung automatisch starten**.
   Die Anwendung legt dafür eine persönliche Autostart-Desktopdatei an.

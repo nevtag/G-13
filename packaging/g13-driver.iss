@@ -4,6 +4,10 @@
   #error AppVersion must match version.txt (use packaging\build-setup.cmd)
 #endif
 
+#ifndef AppBinary
+  #define AppBinary "..\target\release\g13-driver.exe"
+#endif
+
 [Setup]
 AppId={{7C4B2E90-4E1A-4C2E-9E7A-9F1D3B0A6C13}
 AppName=G13 Control
@@ -30,17 +34,37 @@ RestartApplications=no
 
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-SetupAppRunningError=G13 Control läuft noch.%n%nBitte im Infobereich der Taskleiste auf das G13-Symbol klicken und "Beenden" wählen. Anschließend kann die Installation fortgesetzt werden.
-UninstallAppRunningError=G13 Control läuft noch.%n%nBitte das Programm über das G13-Symbol im Infobereich mit "Beenden" schließen.
+german.SetupAppRunningError=G13 Control läuft noch.%n%nBitte im Infobereich der Taskleiste auf das G13-Symbol klicken und "Beenden" wählen. Anschließend kann die Installation fortgesetzt werden.
+german.UninstallAppRunningError=G13 Control läuft noch.%n%nBitte das Programm über das G13-Symbol im Infobereich mit "Beenden" schließen.
+
+english.SetupAppRunningError=G13 Control is running.%n%nChoose Quit from the G13 system tray menu, then continue the installation.
+english.UninstallAppRunningError=G13 Control is running.%n%nChoose Quit from the G13 system tray menu.
+
+[CustomMessages]
+german.DesktopShortcut=Desktop-Verknüpfung erstellen
+english.DesktopShortcut=Create a desktop shortcut
+german.Shortcuts=Verknüpfungen:
+english.Shortcuts=Shortcuts:
+german.Autostart=G13 Control bei der Windows-Anmeldung automatisch starten
+english.Autostart=Start G13 Control automatically at Windows login
+german.AutostartGroup=Automatischer Start:
+english.AutostartGroup=Automatic startup:
+german.Launch=G13 Control jetzt starten
+english.Launch=Launch G13 Control now
+german.DataDirectory=Arbeitsverzeichnis:
+english.DataDirectory=Data directory:
+german.KeepProfiles=Vorhandene Konfiguration und Profile bleiben erhalten.
+english.KeepProfiles=Existing configuration and profiles are preserved.
 
 [Tasks]
-Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"; GroupDescription: "Verknüpfungen:"
-Name: "autostart"; Description: "G13 Control bei der Windows-Anmeldung automatisch starten"; GroupDescription: "Automatischer Start:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:Shortcuts}"
+Name: "autostart"; Description: "{cm:Autostart}"; GroupDescription: "{cm:AutostartGroup}"; Flags: unchecked
 
 [Files]
-Source: "..\target\release\g13-driver.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppBinary}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\icons\g13-device.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; Seed only a new data directory. Never package or overwrite personal profiles.
 Source: "defaults\config.toml"; DestDir: "{code:GetDataDirectory}"; Flags: onlyifdoesntexist uninsneveruninstall; Check: NeedsDefaultData
@@ -62,7 +86,7 @@ Name: "{autoprograms}\G13 Control"; Filename: "{app}\g13-driver.exe"; IconFilena
 Name: "{autodesktop}\G13 Control"; Filename: "{app}\g13-driver.exe"; IconFilename: "{app}\g13-device.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\g13-driver.exe"; Description: "G13 Control jetzt starten"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\g13-driver.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -146,9 +170,9 @@ end;
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo,
   MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + 'Arbeitsverzeichnis:' + NewLine +
+  Result := MemoDirInfo + NewLine + NewLine + CustomMessage('DataDirectory') + NewLine +
     Space + DetermineDataDirectory + NewLine +
-    Space + 'Vorhandene Konfiguration und Profile bleiben erhalten.' +
+    Space + CustomMessage('KeepProfiles') +
     NewLine + NewLine + MemoTasksInfo;
 end;
 

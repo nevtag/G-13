@@ -11,7 +11,8 @@ pub fn clock() -> ClockData {
     if unsafe { libc::localtime_r(&now, &mut local) }.is_null() {
         return ClockData::default();
     }
-    let day = ["SO", "MO", "DI", "MI", "DO", "FR", "SA"]
+    let days = if crate::i18n::is_english() { ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] } else { ["SO", "MO", "DI", "MI", "DO", "FR", "SA"] };
+    let day = days
         .get(local.tm_wday as usize)
         .copied()
         .unwrap_or("");
@@ -142,9 +143,9 @@ fn temperatures() -> TemperatureData {
         }
     });
     let status = if readings.is_empty() {
-        "Keine lesbaren Linux-Temperatursensoren gefunden.".into()
+        crate::i18n::text("Keine lesbaren Linux-Temperatursensoren gefunden.").into()
     } else {
-        format!("{} Sensorwerte · Linux hwmon", readings.len())
+        crate::tr_format!("{} Sensorwerte · Linux hwmon", "{} sensor readings · Linux hwmon", readings.len())
     };
     TemperatureData { readings, status }
 }
@@ -162,7 +163,7 @@ fn playerctl(args: &[&str]) -> std::io::Result<String> {
     loop {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
-                return Err(std::io::Error::other("Keine aktive Wiedergabe"));
+                return Err(std::io::Error::other(crate::i18n::text("Keine aktive Wiedergabe")));
             }
             let mut output = String::new();
             if let Some(stdout) = child.stdout.take() {
@@ -175,7 +176,7 @@ fn playerctl(args: &[&str]) -> std::io::Result<String> {
             let _ = child.wait();
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                "Medienprogramm antwortet nicht",
+                crate::i18n::text("Medienprogramm antwortet nicht"),
             ));
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -189,18 +190,18 @@ fn media() -> MediaData {
                 title: lines.next().unwrap_or_default().into(),
                 artist: lines.next().unwrap_or_default().into(),
                 status: match playerctl(&["status"]).as_deref() {
-                    Ok("Playing") => "Wiedergabe",
-                    Ok("Paused") => "Pausiert",
-                    _ => "Angehalten",
+                    Ok("Playing") => crate::i18n::text("Wiedergabe"),
+                    Ok("Paused") => crate::i18n::text("Pausiert"),
+                    _ => crate::i18n::text("Angehalten"),
                 }
                 .into(),
             }
         }
         Err(e) => MediaData {
             status: if e.kind() == std::io::ErrorKind::NotFound {
-                "Für Medienanzeigen bitte playerctl installieren.".into()
+                crate::i18n::text("Für Medienanzeigen bitte playerctl installieren.").into()
             } else {
-                "Keine aktive Wiedergabe".into()
+                crate::i18n::text("Keine aktive Wiedergabe").into()
             },
             ..Default::default()
         },

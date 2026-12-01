@@ -23,7 +23,7 @@ pub(super) fn show(
             .into_iter().map(|(x,y)|at(x,y)).collect(),
         visuals.panel_fill, Stroke::new(2.0_f32, visuals.widgets.noninteractive.bg_stroke.color)));
     painter.rect_filled(rect(126., 36., 254., 66.), 7.0, visuals.extreme_bg_color);
-    painter.text(at(253., 51.), Align2::CENTER_TOP, "G13  /  SPIELPROFIL", FontId::monospace(12.*scale), visuals.text_color());
+    painter.text(at(253., 51.), Align2::CENTER_TOP, crate::i18n::text("G13  /  SPIELPROFIL"), FontId::monospace(12.*scale), visuals.text_color());
     let short_profile: String = profile.chars().take(27).collect();
     painter.text(at(253., 78.), Align2::CENTER_CENTER, short_profile, FontId::monospace(12.*scale), visuals.text_color());
     for i in 0..4 {
@@ -40,7 +40,7 @@ pub(super) fn show(
         let painter = ui.painter();
         painter.rect_filled(r, 5.0, fill);
         painter.rect_stroke(r, 5.0, Stroke::new(if chosen {2.0_f32} else {1.0_f32}, if chosen {accent} else {visuals.widgets.inactive.bg_stroke.color}), StrokeKind::Inside);
-        let name = match key { G13Key::Btn1 => "Daumen 1".into(), G13Key::Btn2 => "Daumen 2".into(), G13Key::Stick => "Stick".into(), _=>format!("{key:?}") };
+        let name = match key { G13Key::Btn1 => crate::i18n::text("Daumen 1").into(), G13Key::Btn2 => crate::i18n::text("Daumen 2").into(), G13Key::Stick => "Stick".into(), _=>format!("{key:?}") };
         response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, chosen, &name));
         painter.text(r.center_top()+Vec2::new(0.,8.*scale), Align2::CENTER_TOP, &name, FontId::proportional(12.*scale), if chosen { visuals.selection.stroke.color } else { visuals.text_color() });
         let binding = bindings.get(&key).filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("—");

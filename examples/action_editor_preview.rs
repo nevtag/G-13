@@ -1,4 +1,9 @@
 #![allow(dead_code)]
+#[path = "../src/i18n.rs"]
+mod i18n;
+#[cfg_attr(windows, path = "../src/app_paths.rs")]
+#[cfg_attr(target_os = "linux", path = "../src/injector/linux_paths.rs")]
+mod app_paths;
 #[path = "../src/monitor/action_editor.rs"]
 mod action_editor;
 #[path = "../src/monitor/capture.rs"]
@@ -66,6 +71,7 @@ impl eframe::App for Preview {
     }
 }
 fn main() -> eframe::Result {
+    i18n::init();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1220., 940.]),
         ..Default::default()

@@ -25,15 +25,15 @@ Local recovery copies remain in `import-backups/` and are ignored by Git.
 
 ## Release assets
 
-The current packages are Windows **0.4.3** and Linux **0.4.1-1**. Keep the platform
-versions explicit in release notes; the existing Linux binaries are not 0.4.3 builds.
+The current packages are Windows **0.4.4** and Linux **0.4.4-1**. Keep the platform
+versions explicit in release notes; both platforms now use application version 0.4.4.
 
 For a manual release, upload the following existing files from `dist/`, keeping
 their names and pairing every package with its checksum:
 
 - `Setup.exe`, `Setup.exe.sha256`, `build-info.json`
-- `g13-control_0.4.1-1_amd64.deb`, its `.sha256`, and `linux-build-info.json`
-- `g13-control-0.4.1-1-x86_64.pkg.tar.zst` and its `.sha256`
+- `g13-control_0.4.4-1_amd64.deb`, its `.sha256`, and `linux-build-info.json`
+- `g13-control-0.4.4-1-x86_64.pkg.tar.zst` and its `.sha256`
 
 The Windows workflow instead produces a versioned `g13-driver-v<VERSION>-setup.exe`
 and a portable ZIP, each with a checksum. The installer seeds clean defaults; the

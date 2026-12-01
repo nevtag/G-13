@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 struct Settings {
     working_directory: Option<PathBuf>,
     keyboard_layout: Option<String>,
+    language: Option<String>,
 }
 
 pub fn xdg_directory(variable: &str, fallback: &str) -> Result<PathBuf> {
@@ -21,7 +22,7 @@ pub fn xdg_directory(variable: &str, fallback: &str) -> Result<PathBuf> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .context("HOME ist nicht gesetzt")?;
+        .context(crate::i18n::text("HOME ist nicht gesetzt"))?;
     Ok(home.join(fallback))
 }
 
@@ -31,7 +32,7 @@ pub fn settings_directory() -> Result<PathBuf> {
 
 fn load_settings() -> Result<Settings> {
     match std::fs::read_to_string(settings_directory()?.join("settings.toml")) {
-        Ok(text) => toml::from_str(&text).context("G13-Einstellungen konnten nicht gelesen werden"),
+        Ok(text) => toml::from_str(&text).context(crate::i18n::text("G13-Einstellungen konnten nicht gelesen werden")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(e.into()),
     }
@@ -73,7 +74,7 @@ pub fn keyboard_layout() -> String {
 }
 
 pub fn save_keyboard_layout(layout: &str) -> Result<()> {
-    ensure!(matches!(layout, "de" | "us"), "Unbekanntes Tastaturlayout");
+    ensure!(matches!(layout, "de" | "us"), crate::i18n::text("Unbekanntes Tastaturlayout"));
     let mut settings = load_settings()?;
     settings.keyboard_layout = Some(layout.into());
     store_settings(&settings)
@@ -82,13 +83,13 @@ pub fn save_keyboard_layout(layout: &str) -> Result<()> {
 fn validate_directory(directory: &Path) -> Result<PathBuf> {
     ensure!(
         directory.is_absolute(),
-        "Bitte einen vollständigen Ordnerpfad auswählen."
+        crate::i18n::text("Bitte einen vollständigen Ordnerpfad auswählen.")
     );
     let directory = directory
         .canonicalize()
-        .context("Arbeitsverzeichnis ist nicht verfügbar")?;
+        .context(crate::i18n::text("Arbeitsverzeichnis ist nicht verfügbar"))?;
     crate::config::ProfileSet::load(&directory.join("config.toml"))
-        .context("Im Arbeitsverzeichnis fehlt eine gültige config.toml mit Profilen")?;
+        .context(crate::i18n::text("Im Arbeitsverzeichnis fehlt eine gültige config.toml mit Profilen"))?;
     Ok(directory)
 }
 
@@ -138,4 +139,12 @@ pub fn resolve_config_path() -> Result<PathBuf> {
         )?;
     }
     Ok(save_working_directory(&directory)?.join("config.toml"))
+}
+
+pub fn saved_language() -> Result<Option<String>> { Ok(load_settings()?.language) }
+pub fn save_language(language: &str) -> Result<()> {
+    ensure!(matches!(language, "de" | "en"), "Unsupported language");
+    let mut settings = load_settings()?;
+    settings.language = Some(language.into());
+    store_settings(&settings)
 }

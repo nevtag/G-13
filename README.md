@@ -10,15 +10,19 @@ Packages are published through [GitHub Releases](https://github.com/nevtag/G-13/
 
 | System | Package | Installation |
 | --- | --- | --- |
-| Windows 10 version 1809 or later, or Windows 11, x64 | [Windows installer](https://github.com/nevtag/G-13/releases) · Version 0.4.3 | Exit any running instance using the G13 system tray icon. Run `Setup.exe` or `g13-driver-v0.4.3-setup.exe`, and optionally enable a desktop shortcut and startup at login. |
-| Debian/Ubuntu, amd64 | [Debian package 0.4.1-1](https://github.com/nevtag/G-13/releases) | Run `sudo apt install ./g13-control_0.4.1-1_amd64.deb` in the package directory. |
-| Arch Linux, x86_64 | [Arch package 0.4.1-1](https://github.com/nevtag/G-13/releases) | Run `sudo pacman -U ./g13-control-0.4.1-1-x86_64.pkg.tar.zst` in the package directory. |
+| Windows 10 version 1809 or later, or Windows 11, x64 | [Windows installer](https://github.com/nevtag/G-13/releases) · Version 0.4.4 | Exit any running instance using the G13 system tray icon. Run `Setup.exe` or `g13-driver-v0.4.4-setup.exe`, and optionally enable a desktop shortcut and startup at login. |
+| Debian/Ubuntu, amd64 | [Debian package 0.4.4-1](https://github.com/nevtag/G-13/releases) | Run `sudo apt install ./g13-control_0.4.4-1_amd64.deb` in the package directory. |
+| Arch Linux, x86_64 | [Arch package 0.4.4-1](https://github.com/nevtag/G-13/releases) | Run `sudo pacman -U ./g13-control-0.4.4-1-x86_64.pkg.tar.zst` in the package directory. |
 
 The Windows installer installs for the current user. Linux packages include udev rules for the G13 and the virtual keyboard. See [Windows setup](docs/windows-setup.md), [Debian/Ubuntu](docs/linux.md) and [Arch Linux](docs/arch-linux.md).
 
+## Language
+
+Select **Deutsch** or **English** under **Settings → Language** (**Einstellungen → Sprache** in German). The selection immediately applies to the interface and built-in LCD views and is saved per user. German is the default. Profile names, key bindings and the separately selectable Linux keyboard layout are not changed.
+
 ## Assigning keys
 
-The German UI labels are included below to help you find the controls in the existing packages. Some linked documentation is also in German.
+German UI labels are included below for reference. Some linked documentation is also in German.
 
 1. Connect the G13 and launch **G13 Control**. **Test mode (Testmodus)** displays input in the key tester. **Active (Aktiv)** enables keyboard output.
 2. Create or select a layout under **Game profiles (Spielprofile)**. **Read G13 (G13 auslesen)** lets you import existing bindings from Logitech profiles.

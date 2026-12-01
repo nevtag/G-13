@@ -43,7 +43,7 @@ impl Default for ReadoutView {
 
 fn stored_keys(action: &LogitechMacro) -> String {
     if action.kind != "keystroke" {
-        return format!("Befehlstyp: {}", action.kind);
+        return crate::tr_format!("Befehlstyp: {}", "Command type: {}", action.kind);
     }
     action
         .modifiers
@@ -93,15 +93,15 @@ impl ReadoutView {
             Ok(LoadState::Loading) => (false, true, None),
             Ok(LoadState::Ready(snapshot)) => (false, false, Some(snapshot.clone())),
             Err(_) => {
-                ui.label("Lesezustand konnte nicht geladen werden.");
+                ui.label(crate::i18n::text("Lesezustand konnte nicht geladen werden."));
                 return None;
             }
         };
         let mut restart = idle;
         ui.horizontal(|ui| {
-            ui.heading("G13 auslesen");
+            ui.heading(crate::i18n::text("G13 auslesen"));
             if ui
-                .add_enabled(!loading, egui::Button::new("Erneut auslesen"))
+                .add_enabled(!loading, egui::Button::new(crate::i18n::text("Erneut auslesen")))
                 .clicked()
             {
                 restart = true;
@@ -111,14 +111,14 @@ impl ReadoutView {
             self.start(ui.ctx());
             return None;
         }
-        ui.label("Die Logitech-Belegungen für M1, M2 und M3 werden in die Tastenbelegung übernommen und gespeichert.");
+        ui.label(crate::i18n::text("Die Logitech-Belegungen für M1, M2 und M3 werden in die Tastenbelegung übernommen und gespeichert."));
         if let Some(error) = &self.import_error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let Some(snapshot) = snapshot else {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Gerät und Logitech-Profile werden gelesen …");
+                ui.label(crate::i18n::text("Gerät und Logitech-Profile werden gelesen …"));
             });
             return None;
         };
@@ -128,8 +128,7 @@ impl ReadoutView {
                 if let Some(devices) = usb["devices"].as_array() {
                     for d in devices {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(format!(
-                                "Gerät: {} · USB 046D:C21C · Geräteversion {}",
+                            ui.label(crate::tr_format!("Gerät: {} · USB 046D:C21C · Geräteversion {}", "Device: {} · USB 046D:C21C · device version {}",
                                 d["product"].as_str().unwrap_or("G13"),
                                 d["device_release"].as_str().unwrap_or("?")
                             ));
@@ -137,8 +136,7 @@ impl ReadoutView {
                                 .as_array()
                                 .filter(|d| d.len() == 5)
                             {
-                                ui.label(format!(
-                                    "RGB-Rückmeldung: #{:02X}{:02X}{:02X}",
+                                ui.label(crate::tr_format!("RGB-Rückmeldung: #{:02X}{:02X}{:02X}", "RGB readback: #{:02X}{:02X}{:02X}",
                                     data[1].as_u64().unwrap_or(0),
                                     data[2].as_u64().unwrap_or(0),
                                     data[3].as_u64().unwrap_or(0)
@@ -149,15 +147,15 @@ impl ReadoutView {
                 }
             }
             Err(error) => {
-                ui.label(format!("Geräteabfrage: {error}"));
+                ui.label(crate::tr_format!("Geräteabfrage: {error}", "Device query: {error}"));
             }
         }
         for warning in &snapshot.warnings {
             ui.label(warning);
         }
-        ui.collapsing("Geräteantworten und Quelle", |ui| {
-            ui.label("USB-Daten stammen direkt von der G13. Die folgenden Belegungen stammen aus den Logitech-Profilen auf diesem PC.");
-            ui.label("Der interne Profilspeicher ist noch nicht ausgelesen.");
+        ui.collapsing(crate::i18n::text("Geräteantworten und Quelle"), |ui| {
+            ui.label(crate::i18n::text("USB-Daten stammen direkt von der G13. Die folgenden Belegungen stammen aus den Logitech-Profilen auf diesem PC."));
+            ui.label(crate::i18n::text("Der interne Profilspeicher ist noch nicht ausgelesen."));
             if let Ok(usb) = &snapshot.usb {
                 egui::ScrollArea::vertical().id_salt("readout-usb-details").max_height(160.0).show(ui, |ui| {
                     ui.monospace(serde_json::to_string_pretty(usb).unwrap_or_default());
@@ -166,7 +164,7 @@ impl ReadoutView {
         });
         ui.separator();
         if snapshot.profiles.is_empty() {
-            ui.label("Keine lokalen Logitech-Profile mit G13-Belegungen gefunden.");
+            ui.label(crate::i18n::text("Keine lokalen Logitech-Profile mit G13-Belegungen gefunden."));
             return None;
         }
         if self.auto_import {
@@ -185,7 +183,7 @@ impl ReadoutView {
                         ui.selectable_value(&mut self.profile_index, i, &profile.name);
                     }
                 });
-            import = ui.button("Belegungen übernehmen").clicked();
+            import = ui.button(crate::i18n::text("Belegungen übernehmen")).clicked();
             for mode in 1..=3 {
                 let count = snapshot.profiles[self.profile_index]
                     .assignments
@@ -195,14 +193,14 @@ impl ReadoutView {
                 ui.selectable_value(
                     &mut self.mode,
                     mode,
-                    format!("M{mode} ({count} Belegungen)"),
+                    crate::tr_format!("M{mode} ({count} Belegungen)", "M{mode} ({count} bindings)"),
                 );
             }
         });
         if import {
             return Some(snapshot.profiles[self.profile_index].clone());
         }
-        ui.weak("Quelle: Logitech-Profil auf diesem PC · kein Abbild des internen Profilspeichers");
+        ui.weak(crate::i18n::text("Quelle: Logitech-Profil auf diesem PC · kein Abbild des internen Profilspeichers"));
         let profile = &snapshot.profiles[self.profile_index];
         let actions: HashMap<_, _> = profile
             .assignments
@@ -254,20 +252,20 @@ impl ReadoutView {
                 ui.heading(format!("{control} · M{}", self.mode));
                 ui.add_space(12.0);
                 if let Some(action) = actions.get(control.as_str()) {
-                    ui.label("Name der Aktion");
+                    ui.label(crate::i18n::text("Name der Aktion"));
                     ui.label(&action.name);
                     ui.add_space(12.0);
-                    ui.label("In Logitech gespeicherter Befehl");
+                    ui.label(crate::i18n::text("In Logitech gespeicherter Befehl"));
                     ui.monospace(stored_keys(action));
                     ui.add_space(12.0);
-                    ui.weak("Aktionsname und gespeicherte Taste können voneinander abweichen.");
-                } else { ui.label("In diesem M-Modus nicht belegt."); }
+                    ui.weak(crate::i18n::text("Aktionsname und gespeicherte Taste können voneinander abweichen."));
+                } else { ui.label(crate::i18n::text("In diesem M-Modus nicht belegt.")); }
                 ui.add_space(18.0);
                 ui.separator();
-                ui.label("Logitech-Quelldatei");
+                ui.label(crate::i18n::text("Logitech-Quelldatei"));
                 ui.add(egui::Label::new(egui::RichText::new(profile.source.display().to_string()).small()).wrap());
                 ui.add_space(12.0);
-                ui.weak("Bei mehreren Logitech-Profilen das gewünschte Profil auswählen und übernehmen. Die bisherigen Profildateien bleiben erhalten.");
+                ui.weak(crate::i18n::text("Bei mehreren Logitech-Profilen das gewünschte Profil auswählen und übernehmen. Die bisherigen Profildateien bleiben erhalten."));
             });
         });
         None
