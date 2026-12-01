@@ -4,6 +4,8 @@
 
 G13 Control manages key bindings, the joystick, lighting and LCD of the Logitech G13 Advanced Gameboard. It provides a Windows x64 application and native Linux packages for Debian/Ubuntu and Arch Linux. A macOS version has not been implemented.
 
+<a href="G13-en.png"><img src="G13-en.png" alt="G13 Control – English interface with key bindings" width="660"></a>
+
 ## Installation
 
 Packages are published through [GitHub Releases](https://github.com/nevtag/G-13/releases). The local `dist/` build directory is not included in the source repository. If no releases are listed yet, the packages have not been uploaded; use the build instructions below.
