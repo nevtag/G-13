@@ -1,57 +1,61 @@
 # G13 Control
 
-[Deutsch](README.md) · [English](README.en.md)
+[English](README.md) · [Deutsch](README.de.md)
 
-G13 Control verwaltet Tastenbelegungen, Joystick, Beleuchtung und LCD des Logitech G13 Advanced Gameboard. Es gibt eine Windows-Anwendung für x64 und native Linux-Pakete für Debian/Ubuntu und Arch Linux. Eine macOS-Version ist bisher nicht implementiert.
+G13 Control manages key bindings, the joystick, lighting and LCD of the Logitech G13 Advanced Gameboard. It provides a Windows x64 application and native Linux packages for Debian/Ubuntu and Arch Linux. A macOS version has not been implemented.
 
 ## Installation
 
-Die fertigen Pakete werden unter [GitHub Releases](https://github.com/nevtag/G-13/releases) veröffentlicht. Der lokale Build-Ordner `dist/` gehört nicht zum Quellcode-Repository.
+Packages are published through [GitHub Releases](https://github.com/nevtag/G-13/releases). The local `dist/` build directory is not included in the source repository. If no releases are listed yet, the packages have not been uploaded; use the build instructions below.
 
-| System | Paket | Installation |
+| System | Package | Installation |
 | --- | --- | --- |
-| Windows 10 ab Version 1809 oder Windows 11, x64 | [Windows-Installer](https://github.com/nevtag/G-13/releases) · Version 0.4.3 | Eine laufende Instanz über das G13-Symbol im Infobereich beenden. `Setup.exe` bzw. `g13-driver-v0.4.3-setup.exe` starten und bei Bedarf Desktop-Verknüpfung und Autostart auswählen. |
-| Debian/Ubuntu, amd64 | [Debian-Paket 0.4.1-1](https://github.com/nevtag/G-13/releases) | Im Paketordner `sudo apt install ./g13-control_0.4.1-1_amd64.deb` ausführen. |
-| Arch Linux, x86_64 | [Arch-Paket 0.4.1-1](https://github.com/nevtag/G-13/releases) | Im Paketordner `sudo pacman -U ./g13-control-0.4.1-1-x86_64.pkg.tar.zst` ausführen. |
+| Windows 10 version 1809 or later, or Windows 11, x64 | [Windows installer](https://github.com/nevtag/G-13/releases) · Version 0.4.3 | Exit any running instance using the G13 system tray icon. Run `Setup.exe` or `g13-driver-v0.4.3-setup.exe`, and optionally enable a desktop shortcut and startup at login. |
+| Debian/Ubuntu, amd64 | [Debian package 0.4.1-1](https://github.com/nevtag/G-13/releases) | Run `sudo apt install ./g13-control_0.4.1-1_amd64.deb` in the package directory. |
+| Arch Linux, x86_64 | [Arch package 0.4.1-1](https://github.com/nevtag/G-13/releases) | Run `sudo pacman -U ./g13-control-0.4.1-1-x86_64.pkg.tar.zst` in the package directory. |
 
-Das Windows-Setup installiert für den angemeldeten Benutzer. Die Linux-Pakete enthalten die udev-Regeln für das G13 und die virtuelle Tastatur. [Windows-Setup](docs/windows-setup.md) · [Debian/Ubuntu](docs/linux.md) · [Arch Linux](docs/arch-linux.md)
+The Windows installer installs for the current user. Linux packages include udev rules for the G13 and the virtual keyboard. See [Windows setup](docs/windows-setup.md), [Debian/Ubuntu](docs/linux.md) and [Arch Linux](docs/arch-linux.md).
 
-## Tasten belegen
+## Assigning keys
 
-1. G13 anschließen und **G13 Control** starten. Im **Testmodus** zeigt der Tastentest die Eingaben. **Aktiv** schaltet die Tastenausgabe ein.
-2. Unter **Spielprofile** eine Belegung anlegen oder auswählen. Unter **G13 auslesen** lassen sich vorhandene Belegungen aus Logitech-Profilen übernehmen.
-3. Unter **Tastenbelegung** eine Taste oder Joystick-Richtung anklicken. Einzelne Tasten, Kombinationen wie `LShift + W` und Makros mit Pausen in Millisekunden lassen sich zuweisen. Ein Makro kann einmal oder als Schleife während des Haltens laufen. Für einen Doppelklick lassen sich Aktion und Zeitfenster separat festlegen.
-4. **Belegung speichern** wählen. Mehrere gleichzeitig gehaltene G13-Tasten bleiben bis zum jeweiligen Loslassen aktiv. Auch M1, M2, M3 und MR lassen sich belegen. [Tastenaktionen](docs/key-actions.md)
+The German UI labels are included below to help you find the controls in the existing packages. Some linked documentation is also in German.
 
-## Spielprofile und LCD
+1. Connect the G13 and launch **G13 Control**. **Test mode (Testmodus)** displays input in the key tester. **Active (Aktiv)** enables keyboard output.
+2. Create or select a layout under **Game profiles (Spielprofile)**. **Read G13 (G13 auslesen)** lets you import existing bindings from Logitech profiles.
+3. Under **Key bindings (Tastenbelegung)**, click a key or joystick direction. Assign individual keys, combinations such as `LShift + W`, or macros with delays in milliseconds. A macro can run once or repeat while held. Double-click actions and their timing window can be configured separately.
+4. Choose **Save bindings (Belegung speichern)**. Multiple G13 keys held simultaneously remain active until each key is released. M1, M2, M3 and MR can also be assigned. See [Key actions](docs/key-actions.md).
 
-Unter **Spielprofile** bei der gewünschten Belegung **Mit Spiel verknüpfen …** wählen und die ausführbare Datei des Spiels öffnen. Für Steam-Spiele wählst Du die EXE des eigentlichen Spiels. Bei PUBG heißt sie `TslGame.exe`. Auf dem G13 erscheint der im Profil mit **Rename** vergebene Name.
+## Game profiles and LCD
 
-Unter Windows und X11 aktiviert das Vordergrundspiel seine Belegung. Beim Wechsel auf den Desktop gilt wieder die Standardbelegung des gewählten M-Platzes. Unter Wayland ist die Auswahl am G13 möglich.
+Under **Game profiles (Spielprofile)**, choose **Link to game (Mit Spiel verknüpfen …)** for the desired layout and select the game's executable. For Steam games, select the actual game EXE; for PUBG, this is `TslGame.exe`. The G13 displays the name assigned to the profile using **Rename**.
 
-| Displaytaste | Funktion |
+On Windows and X11, the foreground game activates its associated layout. Returning to the desktop restores the default layout of the selected M slot. On Wayland, profiles can be selected on the G13 itself.
+
+| Display button | Function |
 | --- | --- |
-| Linke runde Taste | Profilliste öffnen. Aus der Liste zur nächsten Anzeigeseite blättern. |
-| Erste und zweite Taste unter dem Display | Vorherige oder nächste Belegung auswählen. |
-| Dritte Taste | Belegung für diese Sitzung verriegeln. Erneutes Drücken öffnet das Schloss und übernimmt die aktuelle automatische Auswahl. |
-| Vierte Taste | Zur vorherigen Anzeige zurückkehren. |
+| Left round button | Open the profile list. From the list, advance to the next display page. |
+| First and second buttons below the display | Select the previous or next layout. |
+| Third button | Lock the layout for the current session. Press again to unlock it and apply the current automatic selection. |
+| Fourth button | Return to the previous display. |
 
-Unter **Display** stehen unter anderem Uhr, CPU-/RAM-Auslastung, Temperaturen, Countdown, Stoppuhr und Medienanzeige zur Wahl. Unter **Beleuchtung** lassen sich Farbe und Helligkeit einstellen. [LCD-Anzeigen](docs/lcd-applets.md)
+Under **Display**, available views include a clock, CPU/RAM usage, temperatures, a countdown, a stopwatch and media information. **Lighting (Beleuchtung)** controls color and brightness. See [LCD views](docs/lcd-applets.md).
 
 ## Updates
 
-**Windows.** Eine neuere Version durch Ausführen des jeweiligen `Setup.exe` installieren. Die laufende Anwendung vorher über das G13-Symbol im Infobereich beenden.
+**Windows:** Install a newer version by running its installer. First exit the application using the G13 system tray icon.
 
-**Linux.** Eine neuere Version mit dem Paketmanager der Distribution installieren.
+**Linux:** Install a newer version using your distribution's package manager.
 
-## Daten und Quellcode
+There is no built-in application updater.
 
-Das Arbeitsverzeichnis enthält `config.toml` und den eingestellten Profilordner. Es lässt sich unter **Einstellungen** ändern. Bei einer frischen Windows-Installation liegt es unter `%LOCALAPPDATA%\G13Control\Data`, unter Linux standardmäßig unter `~/.local/share/g13-control`. Saubere Installationsprofile liegen im Projekt unter `packaging/defaults/`. [Konfiguration](docs/configuration.md)
+## Data and source code
 
-- Windows mit Rust GNU, MinGW-w64, Inno Setup und Node.js bauen. `packaging\build-setup.cmd` erstellt Setup, Programmdatei, Prüfsummen und Buildinformationen unter `dist/`.
-- Debian/Ubuntu mit `sh packaging/build-deb.sh` bauen. Unter Arch in `packaging/arch` den Befehl `makepkg -s` ausführen.
-- Der Programmcode basiert auf [cavefish-dev/g13-driver](https://github.com/cavefish-dev/g13-driver) und steht unter [GPL-3.0-or-later](LICENSE). Die Herkunft der eingebetteten Logitech-Grafiken ist [gesondert dokumentiert](assets/logitech-g13/README.md).
+The working directory contains `config.toml` and the configured profiles directory. You can change it under **Settings (Einstellungen)**. A fresh Windows installation uses `%LOCALAPPDATA%\G13Control\Data`; Linux defaults to `~/.local/share/g13-control`. Clean installation profiles are stored in `packaging/defaults/`. See [Configuration](docs/configuration.md).
 
-Die Konfiguration und Profile im Repository sind freigegebene Beispiele aus der Entwicklung, einschließlich einer PUBG-Zuordnung. Lokale Spielpfade müssen angepasst werden. Installationspakete verwenden die getrennten Standardprofile; das portable ZIP enthält die Beispielkonfiguration. Der optionale Online-Profilkatalog wird weiterhin vom Basisprojekt `cavefish-dev/g13-driver` geladen; dies ist keine Updatequelle für die Anwendung.
+- Build for Windows using Rust GNU, MinGW-w64, Inno Setup and Node.js. `packaging\build-setup.cmd` creates the installer, executable, checksums and build information under `dist/`.
+- Build for Debian/Ubuntu with `sh packaging/build-deb.sh`. On Arch Linux, run `makepkg -s` in `packaging/arch`.
+- The source code is based on [cavefish-dev/g13-driver](https://github.com/cavefish-dev/g13-driver) and is licensed under [GPL-3.0-or-later](LICENSE). The origin of the embedded Logitech artwork is [documented separately](assets/logitech-g13/README.md).
 
-Hinweise zur Veröffentlichung der Pakete stehen in [Publishing](docs/publishing.md).
+The repository's configuration and profiles are approved examples from development, including a PUBG association. Adapt local game paths to your system. Installers use the separate default profiles; the portable ZIP includes the example configuration. The optional online profile catalog is still loaded from the original `cavefish-dev/g13-driver` project; it is not an application update source.
+
+See [Publishing](docs/publishing.md) for package publication instructions.
