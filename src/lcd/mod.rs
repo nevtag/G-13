@@ -1,4 +1,6 @@
+pub mod applets;
 mod font;
+mod game_menu;
 
 use crate::config::{JoystickDir, ProfileSet};
 use crate::joystick::{HoldAction, JoystickMapper};
@@ -13,13 +15,16 @@ pub const LCD_H: usize = 43;
 
 /// A 160×43 1-bit framebuffer, row-major. Out-of-bounds writes are ignored so
 /// rendering never panics.
+#[derive(Clone)]
 pub struct Framebuffer {
     pixels: Vec<bool>,
 }
 
 impl Framebuffer {
     pub fn new() -> Self {
-        Self { pixels: vec![false; LCD_W * LCD_H] }
+        Self {
+            pixels: vec![false; LCD_W * LCD_H],
+        }
     }
 
     pub fn set_pixel(&mut self, x: i32, y: i32, on: bool) {
@@ -70,11 +75,7 @@ impl Framebuffer {
         for (col, bits) in glyph.iter().enumerate() {
             for row in 0..8 {
                 if bits & (1 << row) != 0 {
-                    self.fill_rect(
-                        x + col as i32 * scale,
-                        y + row * scale,
-                        scale, scale, true,
-                    );
+                    self.fill_rect(x + col as i32 * scale, y + row * scale, scale, scale, true);
                 }
             }
         }
@@ -100,7 +101,10 @@ pub fn text_width(text: &str, scale: i32) -> i32 {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum HeldId { Key(crate::protocol::G13Key), Dir(JoystickDir) }
+enum HeldId {
+    Key(crate::protocol::G13Key),
+    Dir(JoystickDir),
+}
 
 /// Stateful tracker of the currently-held button/direction and the most recent
 /// action fired, for the LCD's line-3 activity display. `on_event` drives a
@@ -114,7 +118,11 @@ pub struct ActivityTracker {
 
 impl ActivityTracker {
     pub fn new() -> Self {
-        Self { mapper: JoystickMapper::new(), held: Vec::new(), last: None }
+        Self {
+            mapper: JoystickMapper::new(),
+            held: Vec::new(),
+            last: None,
+        }
     }
 
     fn upsert(&mut self, id: HeldId, action: LastAction) {
@@ -134,17 +142,30 @@ impl ActivityTracker {
                 let (combo, label) = {
                     let set = profiles.read().unwrap();
                     match set.active_profile() {
-                        Some(p) => (p.get_binding(key).map(str::to_string), p.label(key).map(str::to_string)),
+                        Some(p) => (
+                            p.get_binding(key).map(str::to_string),
+                            p.label(key).map(str::to_string),
+                        ),
                         None => (None, None),
                     }
                 };
-                self.upsert(HeldId::Key(key), LastAction { button: format!("{key:?}"), combo, label });
+                self.upsert(
+                    HeldId::Key(key),
+                    LastAction {
+                        button: format!("{key:?}"),
+                        combo,
+                        label,
+                    },
+                );
             }
             G13Event::KeyUp(key) => self.remove(HeldId::Key(*key)),
             G13Event::JoystickMove { x, y } => {
                 let (cfg, deadzone) = {
                     let set = profiles.read().unwrap();
-                    (set.active_profile().and_then(|p| p.joystick()).cloned(), set.joystick_deadzone())
+                    (
+                        set.active_profile().and_then(|p| p.joystick()).cloned(),
+                        set.joystick_deadzone(),
+                    )
                 };
                 let Some(jc) = cfg else { return };
                 let actions = self.mapper.update(*x, *y, &jc, deadzone);
@@ -153,18 +174,60 @@ impl ActivityTracker {
                         HoldAction::KeyDown { dir, key } => {
                             let label = {
                                 let set = profiles.read().unwrap();
-                                set.active_profile().and_then(|p| p.joystick_label(dir)).map(str::to_string)
+                                set.active_profile()
+                                    .and_then(|p| p.joystick_label(dir))
+                                    .map(str::to_string)
                             };
-                            self.upsert(HeldId::Dir(dir), LastAction {
-                                button: format!("{dir:?}"), combo: Some(key), label,
-                            });
+                            self.upsert(
+                                HeldId::Dir(dir),
+                                LastAction {
+                                    button: format!("{dir:?}"),
+                                    combo: Some(key),
+                                    label,
+                                },
+                            );
                         }
                         HoldAction::KeyUp { dir, .. } => self.remove(HeldId::Dir(dir)),
                     }
                 }
             }
-            G13Event::MKeyDown(_) => { self.held.clear(); self.mapper = JoystickMapper::new(); }
-            G13Event::MKeyUp(_) => {}
+            G13Event::MKeyDown(m) => {
+                let programmed = profiles.read().unwrap().mkey_is_programmed(*m);
+                if programmed {
+                    self.on_event(&G13Event::KeyDown(m.binding_key()), profiles);
+                } else {
+                    self.held.clear();
+                    self.mapper = JoystickMapper::new();
+                }
+            }
+            G13Event::MKeyUp(m) => self.remove(HeldId::Key(m.binding_key())),
+            G13Event::DisplayNext => {
+                let mut set = profiles.write().unwrap();
+                if !set.games.menu_open {
+                    set.games.menu_open = true;
+                    return;
+                }
+                set.games.menu_open = false;
+                let next = match set.lcd_config().applet {
+                    applets::Applet::Performance => applets::Applet::Temperatures,
+                    _ => applets::Applet::Performance,
+                };
+                // A hardware page switch is session state; avoid disk writes
+                // and configuration reloads on each press.
+                set.set_lcd_applet(next);
+            }
+            G13Event::DisplayButton(key) => {
+                use crate::protocol::DisplayKey;
+                let mut set = profiles.write().unwrap();
+                if set.games.menu_open {
+                    match key {
+                        DisplayKey::Up => set.games.step(false),
+                        DisplayKey::Down => set.games.step(true),
+                        DisplayKey::Lock => set.games.toggle_lock(),
+                        DisplayKey::Back => set.games.menu_open = false,
+                    }
+                }
+            }
         }
     }
 
@@ -177,15 +240,22 @@ impl ActivityTracker {
 }
 
 impl Default for ActivityTracker {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Default for Framebuffer {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode { Active, DryRun }
+pub enum Mode {
+    Active,
+    DryRun,
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct LastAction {
@@ -209,18 +279,24 @@ fn truncate(text: &str, max_chars: usize) -> String {
 }
 
 fn slot_label(slot: MKey) -> &'static str {
-    match slot { MKey::M1 => "M1", MKey::M2 => "M2", MKey::M3 => "M3", MKey::MR => "MR" }
+    match slot {
+        MKey::M1 => "M1",
+        MKey::M2 => "M2",
+        MKey::M3 => "M3",
+        MKey::MR => "MR",
+    }
 }
 
 /// Replace any non-printable-ASCII char with `*` so the 5×7 bitmap font (which
 /// only has glyphs for `' '..='~'`) never gets asked to render something it
 /// can't draw.
 pub fn sanitize(s: &str) -> String {
-    s.chars().map(|c| if (' '..='~').contains(&c) { c } else { '*' }).collect()
+    s.chars()
+        .map(|c| if (' '..='~').contains(&c) { c } else { '*' })
+        .collect()
 }
 
-/// Current local time as `HH:MM`, via `GetLocalTime`. Non-Windows builds
-/// (tests, cross-compiles) return an empty string.
+/// Current local time as `HH:MM`.
 #[cfg(windows)]
 pub fn local_hh_mm() -> String {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -229,7 +305,9 @@ pub fn local_hh_mm() -> String {
     format!("{:02}:{:02}", st.wHour, st.wMinute)
 }
 #[cfg(not(windows))]
-pub fn local_hh_mm() -> String { String::new() }
+pub fn local_hh_mm() -> String {
+    crate::injector::display_data::clock().time.chars().take(5).collect()
+}
 
 /// Render the HUD per `cfg`: line 1 title/clock/mode (y0), divider (y9), slot +
 /// name at 2× (y12), last action (y32). Pure — the clock string is supplied by
@@ -239,13 +317,19 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig) -> Framebuffer {
 
     // Line 1 left.
     let version = format!("v{}", env!("G13_VERSION"));
-    let left = match cfg.line1_left { Line1Left::Name => "G13 Driver", Line1Left::Version => version.as_str() };
+    let left = match cfg.line1_left {
+        Line1Left::Name => "G13 Driver",
+        Line1Left::Version => version.as_str(),
+    };
     // Left strings are one of two fixed short literals ("G13 Driver" / "v{VERSION}"),
     // so they never reach the right cluster and don't need width clamping.
     fb.draw_text(0, 0, left, 1);
 
     // Line 1 right cluster: [mode]. Build right-to-left.
-    let mode_text = match model.mode { Mode::Active => "ACTIVE", Mode::DryRun => "DRY-RUN" };
+    let mode_text = match model.mode {
+        Mode::Active => "ACTIVE",
+        Mode::DryRun => "DRY-RUN",
+    };
     let filled = matches!(model.mode, Mode::Active);
     let mut x = LCD_W as i32;
     if cfg.line1_mode == ModeDisplay::Label {
@@ -257,10 +341,15 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig) -> Framebuffer {
     }
     if cfg.line1_mode != ModeDisplay::Off {
         let bx = x; // draw the box at bx..bx+6
-        if filled { fb.fill_rect(bx, 1, 6, 6, true); }
-        else {
-            fb.draw_hline(bx, 1, 6); fb.draw_hline(bx, 6, 6);
-            for dy in 1..7 { fb.set_pixel(bx, dy, true); fb.set_pixel(bx + 5, dy, true); }
+        if filled {
+            fb.fill_rect(bx, 1, 6, 6, true);
+        } else {
+            fb.draw_hline(bx, 1, 6);
+            fb.draw_hline(bx, 6, 6);
+            for dy in 1..7 {
+                fb.set_pixel(bx, dy, true);
+                fb.set_pixel(bx + 5, dy, true);
+            }
         }
     }
 
@@ -279,9 +368,15 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig) -> Framebuffer {
     fb.draw_text(0, 16, slot_label(model.slot), 1);
     let raw_name = match cfg.line2_source {
         Line2Source::Filename => model.filename.clone(),
-        Line2Source::Display => model.display_name.clone().or_else(|| model.filename.clone()),
+        Line2Source::Display => model
+            .display_name
+            .clone()
+            .or_else(|| model.filename.clone()),
     };
-    let name = match raw_name { Some(n) => truncate(&sanitize(&n), 12), None => "(empty)".to_string() };
+    let name = match raw_name {
+        Some(n) => truncate(&sanitize(&n), 12),
+        None => "(empty)".to_string(),
+    };
     fb.draw_text(18, 12, &name, 2);
 
     // Line 3: button [+ combo] [+ label] per flags.
@@ -289,12 +384,18 @@ pub fn render(model: &LcdModel, cfg: &LcdConfig) -> Framebuffer {
         let mut line = a.button.clone();
         if cfg.line3_mapping {
             match &a.combo {
-                Some(c) => { line.push_str("  "); line.push_str(c); }
+                Some(c) => {
+                    line.push_str("  ");
+                    line.push_str(c);
+                }
                 None => line.push_str("  (unbound)"),
             }
         }
         if cfg.line3_label {
-            if let Some(l) = &a.label { line.push_str("  "); line.push_str(l); }
+            if let Some(l) = &a.label {
+                line.push_str("  ");
+                line.push_str(l);
+            }
         }
         fb.draw_text(0, 32, &sanitize(&truncate(&line, 26)), 1);
     }
@@ -308,28 +409,75 @@ pub fn spawn_poller(
     dry_run: Arc<AtomicBool>,
     tracker: Arc<Mutex<ActivityTracker>>,
     frame: Arc<Mutex<[u8; 992]>>,
+    live: Arc<Mutex<applets::Live>>,
 ) {
-    thread::spawn(move || loop {
-        // `profiles.read()` guard is dropped before `tracker.lock()` is taken, so we
-        // never hold both simultaneously (see `on_event`, which takes `profiles.read()`
-        // while holding the tracker lock — the reverse order would deadlock).
-        let (cfg, mode, slot, filename, display_name, clock) = {
-            let set = profiles.read().unwrap();
-            let cfg = set.lcd_config();
-            let clock = if cfg.line1_clock { Some(local_hh_mm()) } else { None };
-            (
-                cfg,
-                if dry_run.load(Ordering::Relaxed) { Mode::DryRun } else { Mode::Active },
-                set.active(),
-                set.active_name_stem().map(str::to_string),
-                set.active_profile().and_then(|p| p.meta_name()).map(str::to_string),
+    crate::injector::display_data::spawn_media_reader(profiles.clone(), live.clone());
+    #[cfg(windows)]
+    crate::injector::temperatures::spawn_reader(live.clone());
+    thread::spawn(move || {
+        let mut system = crate::injector::display_data::SystemSampler::default();
+        let mut last_sample = std::time::Instant::now() - Duration::from_secs(1);
+        loop {
+            // `profiles.read()` guard is dropped before `tracker.lock()` is taken, so we
+            // never hold both simultaneously (see `on_event`, which takes `profiles.read()`
+            // while holding the tracker lock — the reverse order would deadlock).
+            let (cfg, mode, slot, filename, display_name, clock, menu) = {
+                let set = profiles.read().unwrap();
+                let cfg = set.lcd_config();
+                let clock = if cfg.line1_clock {
+                    Some(local_hh_mm())
+                } else {
+                    None
+                };
+                (
+                    cfg,
+                    if dry_run.load(Ordering::Relaxed) {
+                        Mode::DryRun
+                    } else {
+                        Mode::Active
+                    },
+                    set.active(),
+                    set.active_name_stem().map(str::to_string),
+                    set.active_profile()
+                        .and_then(|p| p.meta_name())
+                        .map(str::to_string),
+                    clock,
+                    set.games.menu_open.then(|| game_menu::render(&set.games)),
+                )
+            };
+            let last = tracker.lock().unwrap().current(cfg.line3_trigger);
+            let model = LcdModel {
+                mode,
+                slot,
+                filename,
+                display_name,
+                last,
                 clock,
-            )
-        };
-        let last = tracker.lock().unwrap().current(cfg.line3_trigger);
-        let model = LcdModel { mode, slot, filename, display_name, last, clock };
-        *frame.lock().unwrap() = render(&model, &cfg).pack();
-        thread::sleep(Duration::from_millis(150));
+            };
+            let mut data = match live.lock() {
+                Ok(data) => data,
+                Err(_) => return,
+            };
+            data.set_duration(cfg.countdown_seconds);
+            let now = data.now();
+            data.tick(now);
+            {
+                data.clock = crate::injector::display_data::clock();
+            }
+            if last_sample.elapsed() >= Duration::from_secs(1) {
+                {
+                    data.system = system.sample();
+                }
+                last_sample = std::time::Instant::now();
+            }
+            data.frame = menu.unwrap_or_else(|| applets::render(&model, &cfg, &data, now));
+            let packed = data.frame.pack();
+            drop(data);
+            if let Ok(mut frame) = frame.lock() {
+                *frame = packed;
+            }
+            thread::sleep(Duration::from_millis(150));
+        }
     });
 }
 
@@ -357,6 +505,8 @@ str_enum!(Line3Trigger { Last => "last", Held => "held" });
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct LcdConfig {
+    pub applet: applets::Applet,
+    pub countdown_seconds: u32,
     pub line1_left: Line1Left,
     pub line1_clock: bool,
     pub line1_mode: ModeDisplay,
@@ -368,6 +518,8 @@ pub struct LcdConfig {
 impl Default for LcdConfig {
     fn default() -> Self {
         Self {
+            applet: applets::Applet::Status,
+            countdown_seconds: 300,
             line1_left: Line1Left::Name,
             line1_clock: false,
             line1_mode: ModeDisplay::Label,
@@ -386,8 +538,8 @@ mod tests {
     #[test]
     fn set_pixel_is_bounds_safe() {
         let mut fb = Framebuffer::new();
-        fb.set_pixel(-1, 0, true);      // no panic
-        fb.set_pixel(0, 999, true);     // no panic
+        fb.set_pixel(-1, 0, true); // no panic
+        fb.set_pixel(0, 999, true); // no panic
         fb.set_pixel(5, 6, true);
         assert!(fb.get(5, 6));
         assert!(!fb.get(6, 5));
@@ -437,10 +589,10 @@ mod tests {
         // Synthetic glyph: column 0 has row 0 and row 2 set; other columns empty.
         let g = [0b0000_0101u8, 0, 0, 0, 0];
         fb.draw_glyph(10, 20, &g, 1);
-        assert!(fb.get(10, 20));       // col 0, row 0
-        assert!(!fb.get(10, 21));      // row 1 clear
-        assert!(fb.get(10, 22));       // col 0, row 2
-        assert!(!fb.get(11, 20));      // col 1 empty
+        assert!(fb.get(10, 20)); // col 0, row 0
+        assert!(!fb.get(10, 21)); // row 1 clear
+        assert!(fb.get(10, 22)); // col 0, row 2
+        assert!(!fb.get(11, 20)); // col 1 empty
     }
 
     #[test]
@@ -473,9 +625,14 @@ mod tests {
     }
 
     fn model(last: Option<LastAction>) -> LcdModel {
-        LcdModel { mode: Mode::Active, slot: MKey::M2,
-            filename: Some("basic".into()), display_name: Some("My Set".into()),
-            last, clock: None }
+        LcdModel {
+            mode: Mode::Active,
+            slot: MKey::M2,
+            filename: Some("basic".into()),
+            display_name: Some("My Set".into()),
+            last,
+            clock: None,
+        }
     }
 
     #[test]
@@ -517,7 +674,8 @@ mod tests {
         let mut cfg = LcdConfig::default();
         cfg.line1_left = Line1Left::Version;
         cfg.line1_clock = true;
-        let mut m = model(None); m.clock = Some("12:34".into());
+        let mut m = model(None);
+        m.clock = Some("12:34".into());
         let fb = render(&m, &cfg); // must not panic; title band has content
         assert!((0..LCD_W).any(|x| (0..8).any(|y| fb.get(x, y))));
     }
@@ -540,16 +698,22 @@ mod tests {
     fn render_line2_display_and_sanitize() {
         let mut cfg = LcdConfig::default();
         cfg.line2_source = Line2Source::Display;
-        let mut m = model(None); m.display_name = Some("Ünïcode".into());
+        let mut m = model(None);
+        m.display_name = Some("Ünïcode".into());
         let fb = render(&m, &cfg); // non-ASCII replaced by '*', no panic
         assert!((0..LCD_W).any(|x| (12..27).any(|y| fb.get(x, y))));
     }
 
     #[test]
     fn render_line3_flags() {
-        let last = Some(LastAction { button: "G1".into(), combo: Some("ctrl+c".into()), label: Some("Copy".into()) });
+        let last = Some(LastAction {
+            button: "G1".into(),
+            combo: Some("ctrl+c".into()),
+            label: Some("Copy".into()),
+        });
         let mut cfg = LcdConfig::default();
-        cfg.line3_mapping = false; cfg.line3_label = false;
+        cfg.line3_mapping = false;
+        cfg.line3_label = false;
         let fb = render(&model(last), &cfg); // only the button shows; no panic
         assert!((0..LCD_W).any(|x| (30..40).any(|y| fb.get(x, y))));
     }
@@ -583,11 +747,19 @@ mod tests {
     fn profiles_fixture() -> Arc<RwLock<crate::config::ProfileSet>> {
         let d = unique_dir("capture");
         std::fs::create_dir_all(d.join("profiles")).unwrap();
-        std::fs::write(d.join("profiles/basic.toml"),
-            "[keys]\nG1 = \"ctrl+c\"\n\n[labels]\nG1 = \"Copy\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
-        Arc::new(RwLock::new(crate::config::ProfileSet::load(&d.join("config.toml")).unwrap()))
+        std::fs::write(
+            d.join("profiles/basic.toml"),
+            "[keys]\nG1 = \"ctrl+c\"\n\n[labels]\nG1 = \"Copy\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
+        Arc::new(RwLock::new(
+            crate::config::ProfileSet::load(&d.join("config.toml")).unwrap(),
+        ))
     }
 
     #[test]
@@ -613,14 +785,50 @@ mod tests {
 
     // --- ActivityTracker ---
 
+    #[test]
+    fn programmable_mkeys_tracker_shows_binding_and_releases_after_profile_change() {
+        let dir = unique_dir("tracker-mkeys");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "[keys]\nG1=\"ctrl+c\"\nM2=\"shift\"\n[labels]\nM2=\"Sprinten\"\n",
+        )
+        .unwrap();
+        let profiles = Arc::new(RwLock::new(
+            ProfileSet::load(&dir.join("config.toml")).unwrap(),
+        ));
+        let mut tracker = ActivityTracker::new();
+        tracker.on_event(&G13Event::KeyDown(G13Key::G1), &profiles);
+        tracker.on_event(&G13Event::MKeyDown(MKey::M2), &profiles);
+        assert_eq!(
+            tracker.current(Line3Trigger::Held),
+            Some(LastAction {
+                button: "M2".into(),
+                combo: Some("shift".into()),
+                label: Some("Sprinten".into()),
+            })
+        );
+        profiles.write().unwrap().set_active(MKey::M3);
+        tracker.on_event(&G13Event::MKeyUp(MKey::M2), &profiles);
+        assert_eq!(tracker.current(Line3Trigger::Held).unwrap().button, "G1");
+    }
+
     fn joystick_profiles_fixture() -> Arc<RwLock<crate::config::ProfileSet>> {
         let d = unique_dir("tracker-joystick");
         std::fs::create_dir_all(d.join("profiles")).unwrap();
-        std::fs::write(d.join("profiles/basic.toml"),
-            "[joystick]\nup = \"w\"\n\n[joystick.labels]\nup = \"Fwd\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
-        Arc::new(RwLock::new(crate::config::ProfileSet::load(&d.join("config.toml")).unwrap()))
+        std::fs::write(
+            d.join("profiles/basic.toml"),
+            "[joystick]\nup = \"w\"\n\n[joystick.labels]\nup = \"Fwd\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
+        Arc::new(RwLock::new(
+            crate::config::ProfileSet::load(&d.join("config.toml")).unwrap(),
+        ))
     }
 
     #[test]
@@ -628,7 +836,11 @@ mod tests {
         let p = profiles_fixture(); // [keys] G1="ctrl+c" [labels] G1="Copy"
         let mut t = ActivityTracker::new();
         t.on_event(&G13Event::KeyDown(G13Key::G1), &p);
-        let want = LastAction { button: "G1".into(), combo: Some("ctrl+c".into()), label: Some("Copy".into()) };
+        let want = LastAction {
+            button: "G1".into(),
+            combo: Some("ctrl+c".into()),
+            label: Some("Copy".into()),
+        };
         assert_eq!(t.current(Line3Trigger::Held), Some(want.clone()));
         assert_eq!(t.current(Line3Trigger::Last), Some(want.clone()));
         t.on_event(&G13Event::KeyUp(G13Key::G1), &p);
@@ -641,7 +853,11 @@ mod tests {
         let p = joystick_profiles_fixture();
         let mut t = ActivityTracker::new();
         t.on_event(&G13Event::JoystickMove { x: 127, y: 0 }, &p);
-        let want = LastAction { button: "Up".into(), combo: Some("w".into()), label: Some("Fwd".into()) };
+        let want = LastAction {
+            button: "Up".into(),
+            combo: Some("w".into()),
+            label: Some("Fwd".into()),
+        };
         assert_eq!(t.current(Line3Trigger::Held), Some(want.clone()));
         assert_eq!(t.current(Line3Trigger::Last), Some(want));
         t.on_event(&G13Event::JoystickMove { x: 127, y: 127 }, &p); // center
@@ -653,7 +869,11 @@ mod tests {
         let p = profiles_fixture();
         let mut t = ActivityTracker::new();
         t.on_event(&G13Event::KeyDown(G13Key::G1), &p);
-        let want = LastAction { button: "G1".into(), combo: Some("ctrl+c".into()), label: Some("Copy".into()) };
+        let want = LastAction {
+            button: "G1".into(),
+            combo: Some("ctrl+c".into()),
+            label: Some("Copy".into()),
+        };
         assert_eq!(t.current(Line3Trigger::Held), Some(want.clone()));
         t.on_event(&G13Event::MKeyDown(MKey::M2), &p);
         assert_eq!(t.current(Line3Trigger::Held), None);

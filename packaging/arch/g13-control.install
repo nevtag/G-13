@@ -1,0 +1,20 @@
+_g13_reload_devices() {
+    udevadm control --reload-rules || true
+    modprobe uinput || true
+    udevadm trigger --action=change --subsystem-match=misc --sysname-match=uinput || true
+    udevadm trigger --action=change --subsystem-match=usb \
+        --attr-match=idVendor=046d --attr-match=idProduct=c21c || true
+}
+
+post_install() {
+    _g13_reload_devices
+    printf '%s\n' 'G13 Control: Bei fehlendem Gerätezugriff neu anmelden und die G13 erneut anschließen.'
+}
+
+post_upgrade() {
+    _g13_reload_devices
+}
+
+post_remove() {
+    udevadm control --reload-rules || true
+}

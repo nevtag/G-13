@@ -1,246 +1,99 @@
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
-use crate::config::{JoystickDir, ProfileSet};
-use crate::injector::{KeyCombo, KeyInjector};
-use crate::injector::key_map::tap_only_keys;
+use std::time::Instant;
+use crate::config::{JoystickConfig, JoystickDir, ProfileSet};
+use crate::injector::KeyInjector;
 use crate::joystick::{HoldAction, JoystickMapper};
 use crate::protocol::{G13Event, G13Key, MKey};
-
-/// A currently-held key binding plus its auto-repeat schedule.
-struct HeldKey {
-    combo: KeyCombo,
-    repeat: bool,        // snapshot of profile.repeats(key) at press time
-    delay_ms: u64,       // snapshot of manifest timing at press time
-    interval_ms: u64,
-    next_repeat: Option<Instant>, // None until the first tick schedules it
-}
-
-/// A currently-held joystick direction plus its auto-repeat schedule.
-struct JoyHeld {
-    key: String,
-    delay_ms: u64,
-    interval_ms: u64,
-    next_repeat: Option<Instant>,
-}
+mod engine;
+use engine::{Engine, Trigger};
 
 pub struct Dispatcher {
     profiles: Arc<RwLock<ProfileSet>>,
-    injector: Box<dyn KeyInjector>,
+    engine: Engine,
     joystick: JoystickMapper,
-    held_keys: HashMap<G13Key, HeldKey>,
-    joystick_held: HashMap<crate::config::JoystickDir, JoyHeld>,
-    tap_only: HashSet<String>,
+    game_generation: u64,
+    profile_stamp: (MKey, std::path::PathBuf, u64),
 }
-
 impl Dispatcher {
     pub fn new(profiles: Arc<RwLock<ProfileSet>>, injector: Box<dyn KeyInjector>) -> Self {
-        Self {
-            profiles,
-            injector,
-            joystick: JoystickMapper::new(),
-            held_keys: HashMap::new(),
-            joystick_held: HashMap::new(),
-            tap_only: tap_only_keys(),
-        }
+        let profile_stamp = { let set = profiles.read().unwrap(); (set.active(), set.active_path(), set.active_profile().map(|p| p.revision()).unwrap_or(0)) };
+        let game_generation = profiles.read().unwrap().games.generation;
+        Self { game_generation, profiles, engine: Engine::new(injector), joystick: JoystickMapper::new(), profile_stamp }
     }
-
-    pub fn handle(&mut self, event: G13Event) -> Result<()> {
+    pub fn handle(&mut self, event: G13Event) -> Result<()> { self.handle_at(event, Instant::now()) }
+    fn handle_at(&mut self, event: G13Event, now: Instant) -> Result<()> {
+        self.check_profile(now);
         match event {
-            G13Event::KeyDown(key) => self.handle_key_down(key),
-            G13Event::KeyUp(key) => self.handle_key_up(key),
-            G13Event::JoystickMove { x, y } => self.handle_joystick(x, y),
-            G13Event::MKeyDown(m) => self.handle_mkey(m),
-            G13Event::MKeyUp(_) => {}
+            G13Event::KeyDown(key) => self.key_down(key, now),
+            G13Event::KeyUp(key) => self.engine.up(Trigger::Key(key), now),
+            G13Event::JoystickMove { x,y } => self.joystick_move(x,y,now),
+            G13Event::MKeyDown(m) => {
+                if self.profiles.read().unwrap().mkey_is_programmed(m) { self.key_down(m.binding_key(),now); }
+                else if m != MKey::MR {
+                    self.profiles.write().unwrap().set_active(m);
+                    self.check_profile(now);
+                }
+            }
+            G13Event::MKeyUp(m) => self.engine.up(Trigger::Key(m.binding_key()),now),
+            G13Event::DisplayNext | G13Event::DisplayButton(_) => {}, // Handled by the LCD tracker, even in dry-run.
         }
         Ok(())
     }
-
-    fn handle_key_down(&mut self, key: G13Key) {
-        let (binding, repeat, ar) = {
+    pub fn toggles_active(&self, event: G13Event) -> bool {
+        matches!(event, G13Event::MKeyDown(MKey::MR)) && !self.profiles.read().unwrap().mkey_is_programmed(MKey::MR)
+    }
+    fn key_down(&mut self, key: G13Key, now: Instant) {
+        let (binding,timing) = { let set = self.profiles.read().unwrap(); (set.active_profile().map(|p|p.behavior(key)).unwrap_or_default(), set.autorepeat()) };
+        self.engine.down(Trigger::Key(key),binding,timing,now);
+    }
+    fn joystick_move(&mut self,x:u8,y:u8,now:Instant) {
+        let dirs = [JoystickDir::Up,JoystickDir::Down,JoystickDir::Left,JoystickDir::Right];
+        let (bindings,deadzone,timing) = {
             let set = self.profiles.read().unwrap();
-            match set.active_profile() {
-                Some(p) => (p.get_binding(key).map(str::to_owned), p.repeats(key), set.autorepeat()),
-                None => (None, false, set.autorepeat()),
-            }
+            (dirs.map(|dir|set.active_profile().map(|p|p.joystick_behavior(dir)).unwrap_or_default()),set.joystick_deadzone(),set.autorepeat())
         };
-        let Some(binding) = binding else {
-            log::debug!("{key:?} -> (unmapped)");
+        // Mapper tracks physical direction edges; the scheduler owns each action.
+        let targets = dirs.map(|dir|Some(dir.as_str().to_string()));
+        let cfg = JoystickConfig { up: targets[0].clone(), down: targets[1].clone(), left: targets[2].clone(), right: targets[3].clone() };
+        for event in self.joystick.update(x,y,&cfg,deadzone) {
+            match event {
+                HoldAction::KeyDown { dir,.. } => {
+                    let index = dirs.iter().position(|d|*d==dir).unwrap_or(0);
+                    self.engine.down(Trigger::Joystick(dir),bindings[index].clone(),timing,now);
+                }
+                HoldAction::KeyUp { dir,.. } => self.engine.up(Trigger::Joystick(dir),now),
+            }
+        }
+    }
+    fn check_profile(&mut self,now:Instant) {
+        let (generation, stamp) = { let set=self.profiles.read().unwrap(); (set.games.generation, (set.active(),set.active_path(),set.active_profile().map(|p| p.revision()).unwrap_or(0))) };
+        if self.game_generation != generation {
+            self.engine.release_all();
+            // Keep physical joystick edges until the stick actually leaves a direction.
+            self.profile_stamp = stamp;
+            self.game_generation = generation;
             return;
-        };
-        log::debug!("{key:?} -> {binding}");
-        let combo = match KeyCombo::parse(&binding) {
-            Ok(c) => c,
-            Err(e) => { log::warn!("bad binding {binding:?}: {e:#}"); return; }
-        };
-        // Media keys tap; everything else holds.
-        let is_media = combo.key.as_ref().is_some_and(|k| self.tap_only.contains(k));
-        if is_media {
-            if let Err(e) = self.injector.press(&combo) {
-                log::warn!("injection failed: {e:#}");
+        }
+        if stamp != self.profile_stamp {
+            // Keep ordinary held G-keys until their real key-up; cancel scheduled
+            // actions so an old profile cannot start another macro or double click.
+            self.engine.cancel_advanced();
+            for event in self.joystick.release_all() {
+                if let HoldAction::KeyUp { dir,.. } = event { self.engine.up(Trigger::Joystick(dir),now); }
             }
-        } else {
-            match self.injector.combo_down(&combo) {
-                Ok(()) => {
-                    self.held_keys.insert(key, HeldKey {
-                        combo,
-                        repeat,
-                        delay_ms: ar.delay_ms,
-                        interval_ms: ar.interval_ms,
-                        next_repeat: None,
-                    });
-                }
-                Err(e) => log::warn!("injection failed: {e:#}"),
-            }
+            self.profile_stamp=stamp;
         }
     }
-
-    fn handle_key_up(&mut self, key: G13Key) {
-        if let Some(held) = self.held_keys.remove(&key) {
-            if let Err(e) = self.injector.combo_up(&held.combo) {
-                log::warn!("injection failed: {e:#}");
-            }
-        }
-    }
-
-    /// Re-fire held, repeat-enabled keys whose interval has elapsed. Called
-    /// periodically by the consumer loop with the current time. Collect first,
-    /// inject second, so we don't borrow `held_keys` while calling the injector.
-    pub fn tick(&mut self, now: Instant) {
-        let mut to_fire: Vec<String> = Vec::new();
-        for held in self.held_keys.values_mut() {
-            if !held.repeat { continue; }
-            let Some(key) = held.combo.key.as_deref() else { continue; };
-            match held.next_repeat {
-                None => {
-                    held.next_repeat = Some(now + Duration::from_millis(held.delay_ms));
-                }
-                Some(mut due) => {
-                    while now >= due {
-                        to_fire.push(key.to_string());
-                        due += Duration::from_millis(held.interval_ms);
-                    }
-                    held.next_repeat = Some(due);
-                }
-            }
-        }
-        for held in self.joystick_held.values_mut() {
-            match held.next_repeat {
-                None => held.next_repeat = Some(now + Duration::from_millis(held.delay_ms)),
-                Some(mut due) => {
-                    while now >= due {
-                        to_fire.push(held.key.clone());
-                        due += Duration::from_millis(held.interval_ms);
-                    }
-                    held.next_repeat = Some(due);
-                }
-            }
-        }
-        for key in to_fire {
-            if let Err(e) = self.injector.key_down(&key) {
-                log::warn!("auto-repeat injection failed: {e:#}");
-            }
-        }
-    }
-
-    fn handle_joystick(&mut self, x: u8, y: u8) {
-        // Snapshot the active profile's joystick directions, the global deadzone, the
-        // autorepeat timing, and the per-direction repeat flags under a short read lock,
-        // then drop the guard before we touch the injector.
-        let (cfg, deadzone, ar, jrepeat) = {
-            let set = self.profiles.read().unwrap();
-            let jrepeat: [bool; 4] = set.active_profile().map(|p| [
-                p.joystick_repeats(JoystickDir::Up),
-                p.joystick_repeats(JoystickDir::Down),
-                p.joystick_repeats(JoystickDir::Left),
-                p.joystick_repeats(JoystickDir::Right),
-            ]).unwrap_or([false; 4]);
-            (set.active_profile().and_then(|p| p.joystick()).cloned(),
-             set.joystick_deadzone(), set.autorepeat(), jrepeat)
-        };
-        let actions = match &cfg {
-            Some(jc) => self.joystick.update(x, y, jc, deadzone),
-            None => Vec::new(),
-        };
-        fn dir_idx(dir: JoystickDir) -> usize {
-            match dir {
-                JoystickDir::Up => 0,
-                JoystickDir::Down => 1,
-                JoystickDir::Left => 2,
-                JoystickDir::Right => 3,
-            }
-        }
-        for action in actions {
-            match action {
-                HoldAction::KeyDown { dir, key } => {
-                    if let Err(e) = self.injector.key_down(&key) {
-                        log::warn!("joystick injection failed: {e:#}");
-                    }
-                    let repeats = jrepeat[dir_idx(dir)];
-                    if repeats {
-                        self.joystick_held.insert(dir, JoyHeld {
-                            key, delay_ms: ar.delay_ms, interval_ms: ar.interval_ms, next_repeat: None,
-                        });
-                    }
-                }
-                HoldAction::KeyUp { dir, key } => {
-                    if let Err(e) = self.injector.key_up(&key) {
-                        log::warn!("joystick injection failed: {e:#}");
-                    }
-                    self.joystick_held.remove(&dir);
-                }
-            }
-        }
-    }
-
-    /// Switch profile on M1/M2/M3. Release held joystick keys first (a new profile
-    /// may rebind the stick); held G-keys stay down until their physical KeyUp.
-    fn handle_mkey(&mut self, m: MKey) {
-        if m == MKey::MR { return; }
-        self.release_joystick();
-        let mut set = self.profiles.write().unwrap();
-        if set.set_active(m) {
-            log::info!("profile -> {}", set.name(m).unwrap_or("(none)"));
-        }
-    }
-
-    fn apply(&self, actions: Vec<HoldAction>) {
-        for action in actions {
-            log::debug!("joystick {action:?}");
-            let result = match &action {
-                HoldAction::KeyDown { key, .. } => self.injector.key_down(key),
-                HoldAction::KeyUp { key, .. } => self.injector.key_up(key),
-            };
-            if let Err(e) = result {
-                log::warn!("joystick injection failed for {action:?}: {e:#}");
-            }
-        }
-    }
-
-    fn release_joystick(&mut self) {
-        let actions = self.joystick.release_all();
-        self.apply(actions);
-        self.joystick_held.clear();
-    }
-
-    /// Release everything held — the joystick and all held G-key combos. Call on
-    /// Active->Dry-run, USB disconnect, and shutdown so nothing sticks.
-    pub fn release_held(&mut self) {
-        self.release_joystick();
-        for (_key, held) in self.held_keys.drain() {
-            if let Err(e) = self.injector.combo_up(&held.combo) {
-                log::warn!("injection failed on release: {e:#}");
-            }
-        }
-    }
+    pub fn tick(&mut self,now:Instant) { self.check_profile(now); self.engine.tick(now); }
+    pub fn release_held(&mut self) { self.joystick.release_all(); self.engine.release_all(); }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::ProfileSet;
-    use crate::injector::Modifier;
+    use crate::injector::{KeyCombo, Modifier};
     use crate::protocol::{G13Event, G13Key, MKey};
     use std::sync::{Arc, Mutex, RwLock};
     use std::time::{Duration, Instant};
@@ -440,6 +293,50 @@ mod tests {
     }
 
     #[test]
+    fn programmable_mkeys_dispatch_all_four_usb_presses_and_releases() {
+        let config = make_config(&[("M1", "f1"), ("M2", "f2"), ("M3", "f3"), ("MR", "ctrl+c")]);
+        let (injector, downs, ups) = MockInjector::new_combos();
+        let mut d = Dispatcher::new(config.clone(), Box::new(injector));
+        let mut parser = crate::protocol::ReportParser::new();
+        for event in parser.parse(&[1, 127, 127, 0, 0, 128, 0xe0, 1]) { d.handle(event).unwrap(); }
+        assert_eq!(config.read().unwrap().active(), MKey::M1, "bindings must not also switch profiles");
+        assert_eq!(downs.lock().unwrap().iter().map(|c| c.key.clone()).collect::<Vec<_>>(),
+            [Some("f1".into()), Some("f2".into()), Some("f3".into()), Some("c".into())]);
+        for event in parser.parse(&[1, 127, 127, 0, 0, 128, 0, 0]) { d.handle(event).unwrap(); }
+        assert_eq!(*ups.lock().unwrap(), *downs.lock().unwrap());
+    }
+
+    #[test]
+    fn programmable_mkeys_release_original_combo_after_profile_change_and_shutdown() {
+        let config = make_config(&[("M2", "ctrl+c"), ("M3", "shift")]);
+        let (injector, _, ups) = MockInjector::new_combos();
+        let mut d = Dispatcher::new(config.clone(), Box::new(injector));
+        d.handle(G13Event::MKeyDown(MKey::M2)).unwrap();
+        d.handle(G13Event::MKeyDown(MKey::M3)).unwrap();
+        config.write().unwrap().set_active(MKey::M3);
+        d.handle(G13Event::MKeyUp(MKey::M2)).unwrap();
+        assert_eq!(ups.lock().unwrap()[0], KeyCombo::parse("ctrl+c").unwrap());
+        d.release_held();
+        assert_eq!(ups.lock().unwrap()[1], KeyCombo::parse("shift").unwrap());
+        d.handle(G13Event::MKeyUp(MKey::M3)).unwrap();
+        assert_eq!(ups.lock().unwrap().len(), 2, "already released keys must not release twice");
+    }
+
+    #[test]
+    fn programmable_mkeys_mr_replaces_mode_toggle_but_empty_restores_it() {
+        for (binding, toggles) in [("ctrl+c", false), ("playpause", false), ("", true), ("  ", true)] {
+            let (injector, _) = MockInjector::new();
+            let d = Dispatcher::new(make_config(&[("MR", binding)]), Box::new(injector));
+            assert_eq!(d.toggles_active(G13Event::MKeyDown(MKey::MR)), toggles, "{binding:?}");
+            assert!(!d.toggles_active(G13Event::MKeyUp(MKey::MR)));
+            assert!(!d.toggles_active(G13Event::MKeyDown(MKey::M1)));
+        }
+        let (injector, _) = MockInjector::new();
+        let d = Dispatcher::new(make_config(&[]), Box::new(injector));
+        assert!(d.toggles_active(G13Event::MKeyDown(MKey::MR)));
+    }
+
+    #[test]
     fn mkey_switch_releases_held_joystick() {
         let (injector, holds) = MockInjector::new_with_holds();
         let mut d = Dispatcher::new(profiles_two(), Box::new(injector));
@@ -527,16 +424,16 @@ mod tests {
     }
 
     #[test]
-    fn disabled_key_never_repeats() {
+    fn ordinary_key_repeats_without_legacy_repeat_opt_in() {
         let (injector, holds) = MockInjector::new_with_holds();
-        // G1 bound but only G2 is in [repeat].
+        // Legacy opt-in flags no longer disable automatic repetition.
         let config = make_config_repeat("G1 = \"a\"", "G2 = true", 100, 50);
         let mut d = Dispatcher::new(config, Box::new(injector));
         let t0 = Instant::now();
         d.handle(G13Event::KeyDown(G13Key::G1)).unwrap();
         d.tick(t0);
         d.tick(t0 + Duration::from_millis(500));
-        assert!(holds.lock().unwrap().is_empty());
+        assert_eq!(*holds.lock().unwrap(),vec!["down:a"]);
     }
 
     #[test]
@@ -612,13 +509,294 @@ mod tests {
         assert!(holds.lock().unwrap().iter().filter(|k| *k == "down:w").count() >= 2,
             "up should auto-repeat: {:?}", holds.lock().unwrap());
 
-        // Move to full down: Up releases (repeat entry cleared), Down has no repeat.
+        // Move down: up releases and down now repeats automatically as well.
         holds.lock().unwrap().clear();
         disp.handle(G13Event::JoystickMove { x: 127, y: 255 }).unwrap();
         // Up releases (records "up:w"), Down presses ("down:s"); the mock records both.
         assert_eq!(holds.lock().unwrap().clone(), vec!["up:w", "down:s"]);
         disp.tick(Instant::now() + Duration::from_millis(50));
-        assert_eq!(holds.lock().unwrap().iter().filter(|k| *k == "down:s").count(), 1,
-            "down must not repeat; up must have stopped");
+        assert!(holds.lock().unwrap().iter().filter(|k| *k == "down:s").count() >= 2);
+        assert!(!holds.lock().unwrap().iter().any(|k| k == "down:w"), "released direction must stop repeating");
     }
+
+    /// Model the pressed-key state visible to a receiver, rather than counting
+    /// calls. This catches accidental releases when another G-key arrives.
+    struct HeldStateInjector(Arc<Mutex<std::collections::BTreeSet<String>>>);
+    impl KeyInjector for HeldStateInjector {
+        fn press(&self, _: &KeyCombo) -> anyhow::Result<()> {
+            panic!("held Shift/W must never be sent as a tap");
+        }
+        fn key_down(&self,key:&str)->anyhow::Result<()> {self.0.lock().unwrap().insert(key.into());Ok(())}
+        fn key_up(&self,key:&str)->anyhow::Result<()> {self.0.lock().unwrap().remove(key);Ok(())}
+        fn combo_down(&self,combo:&KeyCombo)->anyhow::Result<()> {
+            for m in &combo.modifiers {self.key_down(&format!("{m:?}").to_lowercase())?;}
+            if let Some(k)=&combo.key {self.key_down(k)?;} Ok(())
+        }
+        fn combo_up(&self,combo:&KeyCombo)->anyhow::Result<()> {
+            if let Some(k)=&combo.key {self.key_up(k)?;}
+            for m in &combo.modifiers {self.key_up(&format!("{m:?}").to_lowercase())?;} Ok(())
+        }
+    }
+
+    #[test]
+    fn shift_and_w_from_usb_stay_held_in_both_orders_until_individually_released() {
+        const SHIFT:u32=1<<14; // G15
+        const W:u32=1<<3; // G4
+        for (first,released) in [(SHIFT,W),(W,SHIFT),(0,W),(0,SHIFT)] {
+            let state=Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+            let mut dispatcher=Dispatcher::new(make_config(&[("G15","shift"),("G4","w")]),Box::new(HeldStateInjector(state.clone())));
+            let mut parser=crate::protocol::ReportParser::new();
+            let mut report=|mask:u32,d:&mut Dispatcher| {
+                let bytes=[1,127,127,mask as u8,(mask>>8)as u8,(mask>>16)as u8,0,0];
+                for event in parser.parse(&bytes) {d.handle(event).unwrap();}
+            };
+            report(first,&mut dispatcher);
+            report(SHIFT|W,&mut dispatcher);
+            let expected=std::collections::BTreeSet::from(["shift".into(),"w".into()]);
+            assert_eq!(*state.lock().unwrap(),expected);
+            let start=Instant::now();
+            for second in 0..120 {
+                report(SHIFT|W,&mut dispatcher);
+                dispatcher.tick(start+Duration::from_secs(second));
+                assert_eq!(*state.lock().unwrap(),expected,"both keys must remain held without a timeout");
+            }
+            report((SHIFT|W)&!released,&mut dispatcher);
+            let remaining=if released==W {"shift"}else{"w"};
+            assert_eq!(*state.lock().unwrap(),std::collections::BTreeSet::from([remaining.into()]));
+            report(0,&mut dispatcher);
+            assert!(state.lock().unwrap().is_empty());
+        }
+    }
+    #[test]
+    fn macro_runs_first_step_on_press_and_next_after_pause() {
+        let dir = tmp("macro");
+        std::fs::create_dir_all(&dir).unwrap();
+        write(&dir.join("config.toml"), r#"[keys]
+[actions.G1.action]
+kind = "macro"
+[[actions.G1.action.steps]]
+keys = "a"
+pause_ms = 100
+[[actions.G1.action.steps]]
+keys = "b"
+pause_ms = 0
+"#);
+        let cfg = Arc::new(RwLock::new(ProfileSet::load(&dir.join("config.toml")).unwrap()));
+        let (injector, downs, _) = MockInjector::new_combos();
+        let mut dispatcher = Dispatcher::new(cfg, Box::new(injector));
+        dispatcher.handle(G13Event::KeyDown(G13Key::G1)).unwrap();
+        assert_eq!(downs.lock().unwrap().len(), 1);
+        dispatcher.handle(G13Event::KeyUp(G13Key::G1)).unwrap();
+        dispatcher.tick(Instant::now() + Duration::from_millis(101));
+        assert_eq!(downs.lock().unwrap().iter().map(|c| c.key.as_deref().unwrap().to_string()).collect::<Vec<_>>(), vec!["a", "b"]);
+    }
+
+    fn action_config(body: &str) -> Arc<RwLock<ProfileSet>> {
+        let dir=tmp("actions"); std::fs::create_dir_all(&dir).unwrap();
+        write(&dir.join("config.toml"),body);
+        Arc::new(RwLock::new(ProfileSet::load(&dir.join("config.toml")).unwrap()))
+    }
+    fn double_config() -> Arc<RwLock<ProfileSet>> { action_config(r#"
+[keys]
+G2="x"
+[actions.G1.action]
+kind="key"
+keys="a"
+[actions.G1.double_click]
+window_ms=250
+[actions.G1.double_click.action]
+kind="key"
+keys="b"
+"#) }
+    #[test]
+    fn double_click_follows_immediate_first_action_and_holds_until_release() {
+        let (injector,downs,ups)=MockInjector::new_combos();
+        let mut d=Dispatcher::new(double_config(),Box::new(injector));let t=Instant::now();
+        let single=KeyCombo::parse("a").unwrap();let double=KeyCombo::parse("b").unwrap();
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t).unwrap();
+        assert_eq!(*downs.lock().unwrap(),vec![single.clone()]);
+        assert!(ups.lock().unwrap().is_empty());
+        d.handle_at(G13Event::KeyUp(G13Key::G1),t+Duration::from_millis(20)).unwrap();
+        assert_eq!(*ups.lock().unwrap(),vec![single.clone()]);
+        d.tick(t+Duration::from_millis(100));
+        assert_eq!(downs.lock().unwrap().len(),1);
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t+Duration::from_millis(249)).unwrap();
+        assert_eq!(*downs.lock().unwrap(),vec![single.clone(),double.clone()]);
+        d.tick(t+Duration::from_millis(500));
+        assert_eq!(*ups.lock().unwrap(),vec![single.clone()]);
+        d.handle_at(G13Event::KeyUp(G13Key::G1),t+Duration::from_millis(501)).unwrap();
+        assert_eq!(*ups.lock().unwrap(),vec![single,double]);
+    }
+    #[test]
+    fn first_click_is_immediate_and_timeout_never_replays_it() {
+        for released in [true,false] {
+            let (injector,downs,ups)=MockInjector::new_combos();
+            let mut d=Dispatcher::new(double_config(),Box::new(injector));let t=Instant::now();
+            d.handle_at(G13Event::KeyDown(G13Key::G1),t).unwrap();
+            assert_eq!(*downs.lock().unwrap(),vec![KeyCombo::parse("a").unwrap()]);
+            if released {d.handle_at(G13Event::KeyUp(G13Key::G1),t+Duration::from_millis(20)).unwrap();}
+            d.tick(t+Duration::from_millis(249));d.tick(t+Duration::from_millis(250));
+            assert_eq!(downs.lock().unwrap().len(),1);
+            assert_eq!(ups.lock().unwrap().len(),usize::from(released));
+            d.release_held();assert_eq!(ups.lock().unwrap().len(),1);
+        }
+    }
+    #[test]
+    fn second_press_at_timeout_is_a_new_single_click_and_other_keys_are_immediate() {
+        let (injector,downs,_)=MockInjector::new_combos();
+        let mut d=Dispatcher::new(double_config(),Box::new(injector));let t=Instant::now();
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t).unwrap();
+        d.handle_at(G13Event::KeyUp(G13Key::G1),t+Duration::from_millis(10)).unwrap();
+        d.handle_at(G13Event::KeyDown(G13Key::G2),t+Duration::from_millis(30)).unwrap();
+        assert_eq!(downs.lock().unwrap()[1].key.as_deref(),Some("x"));
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t+Duration::from_millis(250)).unwrap();
+        d.handle_at(G13Event::KeyUp(G13Key::G1),t+Duration::from_millis(260)).unwrap();
+        d.tick(t+Duration::from_millis(500));
+        assert_eq!(downs.lock().unwrap().iter().filter(|c|c.key.as_deref()==Some("a")).count(),2);
+        assert!(!downs.lock().unwrap().iter().any(|c|c.key.as_deref()==Some("b")));
+    }
+    fn loop_config(pause:u64) -> Arc<RwLock<ProfileSet>> { action_config(&format!(r#"
+[keys]
+G2="shift"
+[actions.G1.action]
+kind="macro"
+loop_while_held=true
+[[actions.G1.action.steps]]
+keys="ctrl+a"
+pause_ms={pause}
+[[actions.G1.action.steps]]
+keys="b"
+pause_ms={pause}
+"#)) }
+    #[test]
+    fn macro_loop_pauses_repeats_and_stops_on_release_without_blocking_other_keys() {
+        let (injector,downs,_)=MockInjector::new_combos();
+        let mut d=Dispatcher::new(loop_config(50),Box::new(injector));let t=Instant::now();
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t).unwrap();
+        d.tick(t+Duration::from_millis(49));assert_eq!(downs.lock().unwrap().len(),1);
+        d.handle_at(G13Event::KeyDown(G13Key::G2),t+Duration::from_millis(49)).unwrap();
+        assert_eq!(downs.lock().unwrap()[1],KeyCombo::parse("shift").unwrap());
+        d.tick(t+Duration::from_millis(50)); assert_eq!(downs.lock().unwrap()[2].key.as_deref(),Some("b"));
+        d.tick(t+Duration::from_millis(99)); assert_eq!(downs.lock().unwrap().len(),3);
+        d.tick(t+Duration::from_millis(100)); assert_eq!(downs.lock().unwrap().len(),4);
+        d.handle_at(G13Event::KeyUp(G13Key::G1),t+Duration::from_millis(101)).unwrap();
+        d.tick(t+Duration::from_secs(10)); assert_eq!(downs.lock().unwrap().len(),4);
+    }
+    #[test]
+    fn zero_pause_loop_is_bounded_and_cancellation_clears_click_windows_and_macros() {
+        let (injector,downs,_)=MockInjector::new_combos();
+        let mut d=Dispatcher::new(loop_config(0),Box::new(injector)); let t=Instant::now();
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t).unwrap();
+        assert_eq!(downs.lock().unwrap().len(),2);
+        d.tick(t+Duration::from_secs(3600));assert_eq!(downs.lock().unwrap().len(),4);
+        d.release_held();d.tick(t+Duration::from_secs(7200));assert_eq!(downs.lock().unwrap().len(),4);
+        let (injector,downs,_)=MockInjector::new_combos();
+        let mut d=Dispatcher::new(double_config(),Box::new(injector));
+        d.handle_at(G13Event::KeyDown(G13Key::G1),t).unwrap();
+        d.release_held();d.tick(t+Duration::from_secs(1));
+        assert_eq!(*downs.lock().unwrap(),vec![KeyCombo::parse("a").unwrap()]);
+    }
+    #[test]
+    fn macro_and_other_combo_do_not_release_shared_shift_or_w() {
+        let state=Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+        let cfg=action_config(r#"
+[keys]
+G15="shift"
+G4="w"
+G5="shift+a"
+[actions.G1.action]
+kind="macro"
+[[actions.G1.action.steps]]
+keys="shift+w"
+pause_ms=100
+[[actions.G1.action.steps]]
+keys="shift+x"
+pause_ms=0
+"#);
+        let mut d=Dispatcher::new(cfg,Box::new(HeldStateInjector(state.clone())));let t=Instant::now();
+        for key in [G13Key::G15,G13Key::G4,G13Key::G5,G13Key::G1] { d.handle_at(G13Event::KeyDown(key),t).unwrap(); }
+        d.handle_at(G13Event::KeyUp(G13Key::G5),t).unwrap();
+        let expected=std::collections::BTreeSet::from(["shift".into(),"w".into()]);
+        assert_eq!(*state.lock().unwrap(),expected);
+        d.tick(t+Duration::from_millis(100));assert_eq!(*state.lock().unwrap(),expected);
+        d.release_held();assert!(state.lock().unwrap().is_empty());
+    }
+    #[test]
+    fn macro_mr_is_programmed_and_profile_change_cancels_old_macro() {
+        let config=action_config(r#"
+[keys]
+[actions.MR.action]
+kind="macro"
+[[actions.MR.action.steps]]
+keys="a"
+pause_ms=100
+[[actions.MR.action.steps]]
+keys="b"
+pause_ms=0
+"#);
+        let (injector,downs,_)=MockInjector::new_combos();let mut d=Dispatcher::new(config.clone(),Box::new(injector));let t=Instant::now();
+        assert!(!d.toggles_active(G13Event::MKeyDown(MKey::MR)));
+        d.handle_at(G13Event::MKeyDown(MKey::MR),t).unwrap();
+        config.write().unwrap().set_active(MKey::M2);
+        d.tick(t+Duration::from_millis(101));assert_eq!(downs.lock().unwrap().len(),1);
+    }
+    #[test]
+    fn double_click_can_run_a_loop_macro() {
+        let config=action_config(r#"
+[keys]
+[actions.Stick.action]
+kind="key"
+keys="a"
+[actions.Stick.double_click]
+window_ms=250
+[actions.Stick.double_click.action]
+kind="macro"
+loop_while_held=true
+[[actions.Stick.double_click.action.steps]]
+keys="b"
+pause_ms=50
+"#);
+        let (injector,downs,_)=MockInjector::new_combos();let mut d=Dispatcher::new(config,Box::new(injector));let t=Instant::now();
+        d.handle_at(G13Event::KeyDown(G13Key::Stick),t).unwrap();
+        d.handle_at(G13Event::KeyUp(G13Key::Stick),t+Duration::from_millis(10)).unwrap();
+        d.handle_at(G13Event::KeyDown(G13Key::Stick),t+Duration::from_millis(20)).unwrap();
+        d.tick(t+Duration::from_millis(70));
+        d.handle_at(G13Event::KeyUp(G13Key::Stick),t+Duration::from_millis(80)).unwrap();
+        d.tick(t+Duration::from_secs(1));
+        assert_eq!(*downs.lock().unwrap(),vec![KeyCombo::parse("a").unwrap(),KeyCombo::parse("b").unwrap(),KeyCombo::parse("b").unwrap()]);
+    }
+
+    #[test]
+    fn explicit_left_shift_shares_ownership_with_legacy_shift() {
+        for reverse in [false,true] {
+            let (injector,downs,ups)=MockInjector::new_combos();
+            let mut d=Dispatcher::new(make_config(&[("G15","shift"),("G1","lshift+w")]),Box::new(injector));
+            let keys=if reverse {[G13Key::G1,G13Key::G15]}else{[G13Key::G15,G13Key::G1]};
+            d.handle(G13Event::KeyDown(keys[0])).unwrap();d.handle(G13Event::KeyDown(keys[1])).unwrap();
+            assert_eq!(downs.lock().unwrap().iter().flat_map(|c|c.modifiers.iter()).count(),1);
+            d.handle(G13Event::KeyUp(G13Key::G1)).unwrap();
+            assert_eq!(*ups.lock().unwrap(),vec![KeyCombo::parse("w").unwrap()]);
+            d.handle(G13Event::KeyUp(G13Key::G15)).unwrap();
+            assert_eq!(ups.lock().unwrap()[1],KeyCombo::parse("shift").unwrap());
+        }
+    }
+    #[test]
+    fn disabled_double_click_keeps_settings_but_single_action_is_immediate() {
+        let cfg=action_config(r#"
+[keys]
+[actions.G1.action]
+kind="key"
+keys="w"
+[actions.G1.double_click]
+enabled=false
+window_ms=250
+[actions.G1.double_click.action]
+kind="key"
+keys="rshift+w"
+"#);
+        let (injector,downs,_)=MockInjector::new_combos();let mut d=Dispatcher::new(cfg,Box::new(injector));
+        d.handle(G13Event::KeyDown(G13Key::G1)).unwrap();
+        assert_eq!(*downs.lock().unwrap(),vec![KeyCombo::parse("w").unwrap()]);
+    }
+
 }

@@ -1,27 +1,28 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use anyhow::Result;
 use eframe::egui;
-use crate::config::{JoystickConfig, ProfileSet, ProfileSource};
+use crate::config::{actions::Binding, JoystickDir, ProfileSet, ProfileSource};
 use crate::device_state::{Connection, DeviceState};
 use crate::dispatcher::Dispatcher;
-use crate::injector::{KeyCombo, key_map::build_key_map, windows::WindowsInjector};
-use crate::protocol::{G13Event, G13Key, MKey};
 
-/// A combo is valid for the editor only if it parses AND its key is a known key
-/// (so `ctrl+zzz` is rejected here rather than silently failing at injection).
-fn combo_valid(s: &str, valid_keys: &HashSet<String>) -> bool {
-    match KeyCombo::parse(s) {
-        Ok(c) => match &c.key {
-            Some(k) => valid_keys.contains(k),
-            None => true, // modifier-only combo (e.g. "shift")
-        },
-        Err(_) => false,
-    }
-}
+use crate::protocol::{G13Event, G13Key, MKey};
+mod device;
+mod artwork;
+mod theme;
+mod readout;
+mod color_wheel;
+mod lighting;
+mod navigation;
+mod design;
+mod capture;
+mod applets;
+mod action_editor;
+mod geometry;
+mod schematic;
 
 #[cfg(windows)]
 fn find_main_window() -> isize {
@@ -76,64 +77,18 @@ fn toggle_main_window() {
     }
 }
 
-/// One Bindings-tab mapping row (shared by G-keys, thumb buttons, joystick):
-/// right-aligned name, key/combo field, validity mark, label field, repeat checkbox.
-fn render_mapping_row(
-    ui: &mut egui::Ui,
-    name: &str,
-    key_buf: &mut String,
-    label_buf: &mut String,
-    repeat_buf: &mut bool,
-    valid_keys: &HashSet<String>,
-) {
-    let green = egui::Color32::from_rgb(127, 224, 160);
-    let red = egui::Color32::from_rgb(220, 90, 90);
-    let dim = egui::Color32::from_gray(110);
-    ui.horizontal(|ui| {
-        ui.monospace(format!("{name:>5}"));
-        ui.add_space(6.0);
-        ui.add(egui::TextEdit::singleline(key_buf).desired_width(160.0));
-        let (mark, color) = if key_buf.is_empty() {
-            ("—", dim)
-        } else if combo_valid(key_buf, valid_keys) {
-            ("ok", green)
-        } else {
-            ("bad", red)
-        };
-        ui.colored_label(color, mark);
-        ui.add(egui::TextEdit::singleline(label_buf)
-            .desired_width(140.0).hint_text("label (optional)"));
-        ui.checkbox(repeat_buf, "repeat");
-    });
-}
-
-fn render_binding_row(
-    ui: &mut egui::Ui,
-    key: G13Key,
-    edits: &mut HashMap<G13Key, String>,
-    repeat_edits: &mut HashMap<G13Key, bool>,
-    label_edits: &mut HashMap<G13Key, String>,
-    valid_keys: &HashSet<String>,
-) {
-    let name = format!("{key:?}");
-    // Separate HashMaps → three independent &mut borrows, no aliasing.
-    let key_buf = edits.entry(key).or_default();
-    let label_buf = label_edits.entry(key).or_default();
-    let repeat_buf = repeat_edits.entry(key).or_default();
-    render_mapping_row(ui, &name, key_buf, label_buf, repeat_buf, valid_keys);
-}
-
 pub fn run(config: Arc<RwLock<ProfileSet>>, config_path: std::path::PathBuf, start_minimized: bool) -> Result<()> {
     let state = Arc::new(Mutex::new(DeviceState::new()));
     let start_active = config.read().unwrap().start_active();
     let dry_run = Arc::new(AtomicBool::new(!start_active));
 
-    // Fixed, non-resizable window sized to fit the content of every tab.
+    // Device-centred editor with room for physical layout and selected-key details.
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([660.0, 560.0])
-            .with_resizable(false)
-            .with_visible(!start_minimized)
+            .with_inner_size([1320.0, 900.0])
+            .with_min_inner_size([1100.0, 760.0])
+            .with_resizable(true)
+            .with_visible(cfg!(target_os = "linux") || !start_minimized)
             .with_icon(std::sync::Arc::new({
                 let (rgba, width, height) = crate::icon::render_g13_rgba(4, [230, 230, 230, 255], [24, 24, 24, 255]);
                 egui::IconData { rgba, width, height }
@@ -154,11 +109,13 @@ pub fn run(config: Arc<RwLock<ProfileSet>>, config_path: std::path::PathBuf, sta
 /// UI-vision placeholders being prototyped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
+    Readout,
     Monitor,
     Profiles,
     Bindings,
     Catalog,
     Lcd,
+    Lighting,
     Settings,
     Help,
 }
@@ -176,19 +133,30 @@ struct NamePrompt {
 /// after the ScrollArea returns (see `render_profiles`).
 enum Action {
     Assign(String),
+    LinkGame(String),
     BeginDelete(String),
     Prompt(NamePrompt),
 }
 
-const TABS: [(Tab, &str); 7] = [
-    (Tab::Monitor, "Monitor"),
-    (Tab::Profiles, "Profiles"),
-    (Tab::Bindings, "Bindings"),
-    (Tab::Catalog, "Catalog"),
-    (Tab::Lcd, "LCD"),
-    (Tab::Settings, "Settings"),
-    (Tab::Help, "Help"),
+const TABS: [(Tab, &str); 9] = [
+    (Tab::Readout, "G13 auslesen"),
+    (Tab::Monitor, "Tastentest"),
+    (Tab::Profiles, "Spielprofile"),
+    (Tab::Bindings, "Tastenbelegung"),
+    (Tab::Catalog, "Profilkatalog"),
+    (Tab::Lcd, "Display"),
+    (Tab::Lighting, "Beleuchtung"),
+    (Tab::Settings, "Einstellungen"),
+    (Tab::Help, "Hilfe"),
 ];
+
+#[derive(Default, Clone, PartialEq)]
+struct BindingDraft {
+    binding_edits: HashMap<G13Key, Binding>,
+    label_edits: HashMap<G13Key, String>,
+    joy_binding_edits: [Binding; 4],
+    joy_label_edits: [String; 4],
+}
 
 pub struct MonitorApp {
     profiles: Arc<RwLock<ProfileSet>>,
@@ -202,21 +170,29 @@ pub struct MonitorApp {
     /// via this atomic; `update()` reads/refreshes it.
     window_visible: Arc<AtomicBool>,
     tab: Tab,
-    edits: HashMap<G13Key, String>,
-    repeat_edits: HashMap<G13Key, bool>,
-    label_edits: HashMap<G13Key, String>,
-    joy_edits: [String; 4],
-    joy_label_edits: [String; 4],
-    joy_repeat_edits: [bool; 4],
+    selection: geometry::Selection,
+    device_view: device::DeviceView,
+    system_theme: theme::SystemTheme,
+    readout_view: readout::ReadoutView,
+    lighting_view: lighting::LightingView,
+    navigation: navigation::Navigation,
+    bindings_list: bool,
+    draft: BindingDraft,
+    original: BindingDraft,
+    pending_drafts: HashMap<std::path::PathBuf, BindingDraft>,
+    draft_path: Option<std::path::PathBuf>,
     edits_for: Option<String>,
     save_status: Option<String>,
+    import_status: Option<(String, std::path::PathBuf)>,
     #[cfg(windows)]
     tray: Option<crate::tray::TrayHandle>,
     last_persisted_active: bool,
     #[cfg(windows)]
     last_icon: Option<crate::tray::IconState>,
-    update_status: std::sync::Arc<std::sync::Mutex<crate::update::UpdateStatus>>,
     config_path: std::path::PathBuf,
+    working_directory_edit: String,
+    saved_working_directory: std::path::PathBuf,
+    working_directory_status: Option<(bool, String)>,
     name_prompt: Option<NamePrompt>,
     pending_delete: Option<String>,
     profiles_status: Option<String>,
@@ -224,6 +200,10 @@ pub struct MonitorApp {
     catalog_status: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     pending_revert: Option<(std::path::PathBuf, String)>,
     tracker: Arc<Mutex<crate::lcd::ActivityTracker>>,
+    lcd_live: Arc<Mutex<crate::lcd::applets::Live>>,
+    lcd_save_error: Option<String>,
+    ui_capture: capture::Capture,
+    consumer: Option<std::thread::JoinHandle<()>>,
 }
 
 impl MonitorApp {
@@ -235,6 +215,8 @@ impl MonitorApp {
         dry_run: Arc<AtomicBool>,
         start_minimized: bool,
     ) -> Self {
+        cc.egui_ctx.set_theme(egui::ThemePreference::System);
+        design::setup(&cc.egui_ctx);
         let last_persisted_active = !dry_run.load(Ordering::Relaxed);
         let quit = Arc::new(AtomicBool::new(false));
         let window_visible = Arc::new(AtomicBool::new(!start_minimized));
@@ -245,21 +227,33 @@ impl MonitorApp {
             dry_run,
             quit,
             window_visible,
-            tab: Tab::Monitor,
-            edits: HashMap::new(),
-            repeat_edits: HashMap::new(),
-            label_edits: HashMap::new(),
-            joy_edits: [String::new(), String::new(), String::new(), String::new()],
-            joy_label_edits: [String::new(), String::new(), String::new(), String::new()],
-            joy_repeat_edits: [false; 4],
+            tab: if std::env::args().any(|a| a == "--lighting") { Tab::Lighting }
+                 else if std::env::args().any(|a| a == "--readout") { Tab::Readout }
+                 else if std::env::args().any(|a| a == "--display") { Tab::Lcd }
+                 else if std::env::args().any(|a| a == "--settings") { Tab::Settings } else { Tab::Bindings },
+            selection: geometry::Selection::Key(G13Key::G1),
+            device_view: device::DeviceView::default(),
+            system_theme: theme::SystemTheme::default(),
+            readout_view: readout::ReadoutView::default(),
+            lighting_view: lighting::LightingView::default(),
+            navigation: navigation::Navigation::default(),
+            bindings_list: false,
+            draft: BindingDraft::default(),
+            original: BindingDraft::default(),
+            pending_drafts: HashMap::new(),
+            draft_path: None,
             edits_for: None,
             save_status: None,
+            import_status: None,
             #[cfg(windows)]
             tray: None,
             last_persisted_active,
             #[cfg(windows)]
             last_icon: None,
-            update_status: std::sync::Arc::new(std::sync::Mutex::new(crate::update::UpdateStatus::Idle)),
+            working_directory_edit: config_path.parent().unwrap_or(std::path::Path::new(""))
+                .to_string_lossy().into_owned(),
+            saved_working_directory: config_path.parent().unwrap_or(std::path::Path::new("")).to_path_buf(),
+            working_directory_status: None,
             config_path,
             name_prompt: None,
             pending_delete: None,
@@ -268,6 +262,10 @@ impl MonitorApp {
             catalog_status: std::sync::Arc::new(std::sync::Mutex::new(None)),
             pending_revert: None,
             tracker: Arc::new(Mutex::new(crate::lcd::ActivityTracker::new())),
+            lcd_live: Arc::new(Mutex::new(crate::lcd::applets::Live::default())),
+            lcd_save_error: None,
+            ui_capture: capture::Capture::default(),
+            consumer: None,
         };
 
         // Windows: build the tray from the current state and start the
@@ -355,7 +353,13 @@ impl MonitorApp {
         }
 
         app.start_consumer(cc.egui_ctx.clone());
-        spawn_update_check(app.update_status.clone(), cc.egui_ctx.clone(), false);
+        #[cfg(target_os = "linux")]
+        {
+            crate::single_instance::spawn_activation_listener(cc.egui_ctx.clone());
+            if start_minimized {
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+        }
         app
     }
 
@@ -366,7 +370,7 @@ impl MonitorApp {
     /// `reader.run` until disconnect, marks Disconnected, then retries every 2s.
     /// Because it holds `tx`, the consumer's channel never closes, so a
     /// disconnect/reconnect cycle does not tear down the consumer.
-    fn start_consumer(&self, ctx: egui::Context) {
+    fn start_consumer(&mut self, ctx: egui::Context) {
         let (tx, rx) = std::sync::mpsc::channel();
         let desired = std::sync::Arc::new(std::sync::Mutex::new(
             self.profiles.read().unwrap().desired_led_state(self.dry_run.load(Ordering::Relaxed))));
@@ -377,6 +381,7 @@ impl MonitorApp {
             self.dry_run.clone(),
             self.tracker.clone(),
             lcd_frame.clone(),
+            self.lcd_live.clone(),
         );
 
         // Supervisor: owns connection state and reconnects automatically.
@@ -406,13 +411,21 @@ impl MonitorApp {
             });
         }
 
-        let injector = Box::new(WindowsInjector::new());
+        let injector = crate::injector::platform_injector();
         let dispatcher = Dispatcher::new(self.profiles.clone(), injector);
         let state = self.state.clone();
         let dry_run = self.dry_run.clone();
         let profiles = self.profiles.clone();
         let tracker = self.tracker.clone();
-        std::thread::spawn(move || consumer_loop(rx, dispatcher, state, dry_run, ctx, profiles, tracker));
+        let quit = self.quit.clone();
+        self.consumer = Some(std::thread::spawn(move || consumer_loop(rx, dispatcher, state, dry_run, ctx, profiles, tracker, quit)));
+    }
+}
+
+impl Drop for MonitorApp {
+    fn drop(&mut self) {
+        self.quit.store(true, Ordering::Relaxed);
+        if let Some(consumer) = self.consumer.take() { let _ = consumer.join(); }
     }
 }
 
@@ -431,17 +444,19 @@ fn consumer_loop(
     ctx: egui::Context,
     profiles: Arc<RwLock<crate::config::ProfileSet>>,
     tracker: Arc<Mutex<crate::lcd::ActivityTracker>>,
+    quit: Arc<AtomicBool>,
 ) {
     let mut was_active = !dry_run.load(Ordering::Relaxed);
     loop {
+        if quit.load(Ordering::Relaxed) { dispatcher.release_held(); return; }
         match rx.recv_timeout(Duration::from_millis(15)) {
             Ok(event) => {
                 state.lock().unwrap().apply(&event);
                 tracker.lock().unwrap().on_event(&event, &profiles);
-                if let G13Event::MKeyDown(crate::protocol::MKey::MR) = event {
+                if dispatcher.toggles_active(event) {
                     dry_run.store(!dry_run.load(Ordering::Relaxed), Ordering::Relaxed);
                 }
-                let active = !dry_run.load(Ordering::Relaxed);
+                let active = !dry_run.load(Ordering::Relaxed) && matches!(state.lock().unwrap().connection, Connection::Connected);
                 if was_active && !active {
                     dispatcher.release_held();
                 }
@@ -455,7 +470,7 @@ fn consumer_loop(
                 ctx.request_repaint();
             }
             Err(RecvTimeoutError::Timeout) => {
-                let active = !dry_run.load(Ordering::Relaxed);
+                let active = !dry_run.load(Ordering::Relaxed) && matches!(state.lock().unwrap().connection, Connection::Connected);
                 if was_active && !active {
                     dispatcher.release_held();
                 }
@@ -470,34 +485,6 @@ fn consumer_loop(
             }
         }
     }
-}
-
-/// Run an update check on a background thread and store the result. A background
-/// (manual = false) check that fails goes silently to Idle; a manual check surfaces
-/// the error as Failed.
-fn spawn_update_check(
-    status: std::sync::Arc<std::sync::Mutex<crate::update::UpdateStatus>>,
-    ctx: egui::Context,
-    manual: bool,
-) {
-    std::thread::spawn(move || {
-        *status.lock().unwrap() = crate::update::UpdateStatus::Checking;
-        ctx.request_repaint();
-        let next = match crate::update::check() {
-            Ok(Some(u)) => crate::update::UpdateStatus::Available(u),
-            Ok(None) => crate::update::UpdateStatus::UpToDate,
-            Err(e) => {
-                log::warn!("update check failed: {e:#}");
-                if manual {
-                    crate::update::UpdateStatus::Failed("couldn't check for updates".into())
-                } else {
-                    crate::update::UpdateStatus::Idle
-                }
-            }
-        };
-        *status.lock().unwrap() = next;
-        ctx.request_repaint();
-    });
 }
 
 /// Fetch the GitHub catalog index on a background thread and store the result.
@@ -532,15 +519,22 @@ const ROWS: [&[G13Key]; 4] = [
 
 /// The three bindable thumb inputs (byte 7): two side buttons + the joystick click.
 const THUMB: [G13Key; 3] = [G13Key::Btn1, G13Key::Btn2, G13Key::Stick];
+const MODE_KEYS: [G13Key; 4] = [G13Key::M1, G13Key::M2, G13Key::M3, G13Key::MR];
 
 impl eframe::App for MonitorApp {
+    #[cfg(target_os = "linux")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        crate::injector::capture::feed(input);
+    }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.system_theme.refresh(ctx);
         // If update() is running, the window is (or is becoming) visible.
         // Keep the atomic accurate in case the OS showed us by other means.
         self.window_visible.store(true, Ordering::Relaxed);
 
         // Close (X) -> hide to tray instead of exiting, unless a tray "Quit"
         // requested the close (then let it through).
+        #[cfg(windows)]
         if ctx.input(|i| i.viewport().close_requested()) {
             if self.quit.load(Ordering::Relaxed) {
                 // allow the close — do nothing
@@ -555,6 +549,7 @@ impl eframe::App for MonitorApp {
             }
         }
         // Minimize -> hide to tray.
+        #[cfg(windows)]
         if ctx.input(|i| i.viewport().minimized == Some(true)) {
             #[cfg(windows)]
             hide_main_window();
@@ -562,6 +557,13 @@ impl eframe::App for MonitorApp {
         }
 
         let snapshot = self.state.lock().unwrap().clone();
+
+        #[cfg(target_os = "linux")]
+        if let Some(message) = crate::injector::linux::access_error() {
+            egui::TopBottomPanel::bottom("linux-input-access").show(ctx, |ui| {
+                ui.colored_label(ui.visuals().error_fg_color, message);
+            });
+        }
 
         // Persist a mode change (from any surface: header, Settings, tray).
         let active = !self.dry_run.load(Ordering::Relaxed);
@@ -581,57 +583,94 @@ impl eframe::App for MonitorApp {
             tray.set_checks(active, crate::autostart::is_enabled());
         }
 
-        egui::TopBottomPanel::top("hd").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("G13 Monitor");
-                match &snapshot.connection {
-                    Connection::Connected => ui.colored_label(egui::Color32::from_rgb(95, 214, 138), "● Connected"),
-                    Connection::Disconnected(why) => ui.colored_label(egui::Color32::from_rgb(220, 90, 90), format!("○ {why}")),
-                };
-                if let Some(name) = self.profiles.read().unwrap().active_name() {
-                    ui.separator();
-                    ui.label(format!("Profile: {name}"));
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut active = !self.dry_run.load(Ordering::Relaxed);
-                    if ui.selectable_label(active, "Active").clicked() { active = true; }
-                    else if ui.selectable_label(!active, "Dry-run").clicked() { active = false; }
-                    self.dry_run.store(!active, Ordering::Relaxed);
-                    ui.label("mode:");
+        egui::TopBottomPanel::top("hd").exact_height(76.)
+            .frame(egui::Frame::new().fill(design::surface(ctx)).inner_margin(egui::Margin {left:24,right:24,top:12,bottom:12}))
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let (logo, _) = ui.allocate_exact_size(egui::vec2(44.,44.),egui::Sense::hover());
+                    let accent=ui.visuals().selection.bg_fill;
+                    ui.painter().rect_filled(logo,12.,accent.gamma_multiply(0.16));
+                    ui.painter().text(logo.center(),egui::Align2::CENTER_CENTER,"G13",egui::FontId::proportional(17.),accent);
+                    ui.add_space(4.);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y=2.;
+                        ui.heading("G13 Control");
+                        design::caption(ui,"Logitech Advanced Gameboard");
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+                        let mut active=!self.dry_run.load(Ordering::Relaxed);
+                        ui.selectable_value(&mut active,true,"Aktiv").on_hover_text("Die G13 führt ihre Tastenbelegungen aus.");
+                        ui.selectable_value(&mut active,false,"Testmodus").on_hover_text("Tastendrücke werden angezeigt, aber nicht an andere Programme gesendet.");
+                        self.dry_run.store(!active,Ordering::Relaxed);
+                        ui.add_space(24.);
+                        let (text,color,detail)=match &snapshot.connection {
+                            Connection::Connected => ("Verbunden",if ui.visuals().dark_mode {egui::Color32::from_rgb(105,215,147)}else{egui::Color32::from_rgb(0,117,43)},"Logitech G13 verbunden"),
+                            Connection::Disconnected(why) => ("Nicht verbunden",ui.visuals().weak_text_color(),why.as_str()),
+                        };
+                        ui.label(egui::RichText::new(text).size(13.).color(color)).on_hover_text(detail);
+                        let (dot,_)=ui.allocate_exact_size(egui::vec2(9.,9.),egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(),4.,color);
+                    });
                 });
             });
-        });
 
-        egui::TopBottomPanel::bottom("ft").show(ctx, |ui| {
-            let set = self.profiles.read().unwrap();
-            let joy = if set.active_profile().and_then(|c| c.joystick()).is_some() {
-                format!("joystick: on (deadzone {})", set.joystick_deadzone())
-            } else {
-                "joystick: off".to_string()
-            };
-            ui.label(format!("config.toml · {joy}"));
-        });
+        egui::TopBottomPanel::bottom("ft")
+            .frame(egui::Frame::new().fill(design::surface(ctx)).inner_margin(egui::Margin {left:24,right:24,top:8,bottom:8}))
+            .show(ctx,|ui| {
+                let set=self.profiles.read().unwrap();
+                ui.horizontal(|ui| {
+                    let joy=if set.active_profile().and_then(|p|p.joystick()).is_some(){
+                        format!("Joystick aktiv · Totzone {}",set.joystick_deadzone())
+                    }else{"Joystick nicht belegt".into()};
+                    design::caption(ui,&joy);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+                        if !set.games.links.is_empty() || set.games.locked {
+                            design::caption(ui, &set.games.status());
+                            ctx.request_repaint_after(Duration::from_millis(200));
+                        }
+                    });
+                });
+            });
 
-        egui::SidePanel::left("nav").resizable(false).min_width(104.0).show(ctx, |ui| {
-            ui.add_space(6.0);
-            for (tab, label) in TABS {
-                if ui.selectable_label(self.tab == tab, label).clicked() {
-                    self.tab = tab;
-                }
-            }
+        let previous_tab = self.tab;
+        egui::TopBottomPanel::top("nav").exact_height(84.)
+            .frame(egui::Frame::new().fill(design::surface(ctx)).inner_margin(egui::Margin {left:24,right:24,top:4,bottom:8}))
+            .show(ctx, |ui| {
+            self.navigation.show(ui,&mut self.tab);
         });
+        if self.tab == Tab::Readout && previous_tab != Tab::Readout {
+            self.readout_view.start(ctx);
+        }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(design::canvas(ctx)).inner_margin(24)).show(ctx, |ui| {
             match self.tab {
+                Tab::Readout => {
+                    if let Some(source) = self.readout_view.show(ui) {
+                        let result = crate::logitech_import::convert(&source)
+                            .and_then(|modes| self.profiles.write().unwrap().install_imported_profiles(modes));
+                        match result {
+                            Ok(backup) => {
+                                self.import_status = Some((format!("{}: {} Belegungen für M1, M2 und M3 übernommen und gespeichert.",
+                                    source.name, source.assignments.len()), backup));
+                                self.edits_for = None;
+                                self.tab = Tab::Bindings;
+                                ctx.request_repaint();
+                            }
+                            Err(error) => self.readout_view.import_failed(format!("Übernahme fehlgeschlagen: {error:#}")),
+                        }
+                    }
+                },
                 Tab::Monitor => self.render_monitor(ui, &snapshot),
-                Tab::Profiles => self.render_profiles(ui),
+                Tab::Profiles => { egui::ScrollArea::vertical().id_salt("profiles_page").show(ui, |ui| self.render_profiles(ui)); },
                 Tab::Bindings => self.render_bindings(ui),
                 Tab::Catalog => self.render_catalog(ui),
                 Tab::Lcd => self.render_lcd(ui),
+                Tab::Lighting => self.lighting_view.show(ui,&self.profiles),
                 Tab::Settings => self.render_settings(ui),
                 Tab::Help => self.render_help(ui),
             }
         });
+        self.ui_capture.update(ctx);
     }
 }
 
@@ -658,11 +697,12 @@ impl MonitorApp {
                 // M-keys indicator row (read-only), pinned above the key grid.
                 ui.horizontal(|ui| {
                     ui.label("M-keys:");
-                    let hot = egui::Color32::from_rgb(127, 224, 160);
-                    let dim = egui::Color32::from_gray(140);
+                    let hot = ui.visuals().selection.bg_fill;
+                    let dim = ui.visuals().text_color();
                     for (m, label) in [(MKey::M1, "M1"), (MKey::M2, "M2"), (MKey::M3, "M3"), (MKey::MR, "MR")] {
                         let on = snapshot.mkeys.contains(&m);
-                        ui.colored_label(if on { hot } else { dim }, label);
+                        let text = if on { egui::RichText::new(label).color(ui.visuals().selection.stroke.color).background_color(hot) } else { egui::RichText::new(label).color(dim) };
+                        ui.label(text);
                     }
                 });
                 ui.add_space(6.0);
@@ -674,11 +714,13 @@ impl MonitorApp {
                         for &key in row {
                             let pressed = snapshot.pressed.contains(&key);
                             let binding = cfg.and_then(|c| c.get_binding(key)).unwrap_or("—");
-                            let fill = if pressed { egui::Color32::from_rgb(20, 54, 31) } else { egui::Color32::from_gray(38) };
+                            let fill = if pressed { ui.visuals().selection.bg_fill } else { ui.visuals().extreme_bg_color };
+                            let text = if pressed { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
                             egui::Frame::new().fill(fill).inner_margin(4.0).outer_margin(3.0).corner_radius(4.0).show(ui, |ui| {
+                                ui.visuals_mut().override_text_color = Some(text);
                                 ui.set_width(48.0);
                                 ui.vertical(|ui| {
-                                    ui.strong(format!("{key:?}"));
+                                    ui.label(egui::RichText::new(format!("{key:?}")).strong().color(text));
                                     ui.add(egui::Label::new(egui::RichText::new(binding).small()).truncate());
                                     let label = cfg.and_then(|c| c.label(key)).unwrap_or("");
                                     ui.add(egui::Label::new(egui::RichText::new(label).small().weak()).truncate());
@@ -701,11 +743,13 @@ impl MonitorApp {
                             let pressed = snapshot.pressed.contains(&key);
                             let binding = cfg.and_then(|c| c.get_binding(key)).unwrap_or("—");
                             let label = cfg.and_then(|c| c.label(key)).unwrap_or("");
-                            let fill = if pressed { egui::Color32::from_rgb(20, 54, 31) } else { egui::Color32::from_gray(38) };
+                            let fill = if pressed { ui.visuals().selection.bg_fill } else { ui.visuals().extreme_bg_color };
+                            let text = if pressed { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
                             egui::Frame::new().fill(fill).inner_margin(4.0).outer_margin(3.0).corner_radius(4.0).show(ui, |ui| {
+                                ui.visuals_mut().override_text_color = Some(text);
                                 ui.set_width(48.0);
                                 ui.vertical(|ui| {
-                                    ui.strong(format!("{key:?}"));
+                                    ui.label(egui::RichText::new(format!("{key:?}")).strong().color(text));
                                     ui.add(egui::Label::new(egui::RichText::new(binding).small()).truncate());
                                     ui.add(egui::Label::new(egui::RichText::new(label).small().weak()).truncate());
                                 });
@@ -726,24 +770,25 @@ impl MonitorApp {
                         let size = egui::vec2(140.0, 140.0);
                         let (resp, painter) = ui.allocate_painter(size, egui::Sense::hover());
                         let rect = resp.rect;
-                        painter.rect_stroke(rect, 4.0, egui::Stroke::new(1.0, egui::Color32::from_gray(90)), egui::StrokeKind::Inside);
+                        painter.rect_stroke(rect, 4.0, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
                         let c = rect.center();
                         let dz_r = rect.width() * (dz as f32 / 255.0);
-                        painter.circle_stroke(c, dz_r, egui::Stroke::new(1.0, egui::Color32::from_gray(70)));
+                        painter.circle_stroke(c, dz_r, ui.visuals().widgets.noninteractive.bg_stroke);
                         let px = rect.left() + rect.width() * (snapshot.joy_x as f32 / 255.0);
                         let py = rect.top() + rect.height() * (snapshot.joy_y as f32 / 255.0);
-                        painter.circle_filled(egui::pos2(px, py), 6.0, egui::Color32::from_rgb(127, 224, 160));
+                        painter.circle_filled(egui::pos2(px, py), 6.0, ui.visuals().selection.bg_fill);
 
-                        let hot = egui::Color32::from_rgb(127, 224, 160);
-                        let dim = egui::Color32::from_gray(140);
-                        let unset = egui::Color32::from_gray(90);
+                        let hot = ui.visuals().selection.bg_fill;
+                        let dim = ui.visuals().text_color();
+                        let unset = theme::disabled_text(ui);
                         let a_left = snapshot.joy_x < 127u8.saturating_sub(dz);
                         let a_right = snapshot.joy_x > 127u8.saturating_add(dz);
                         let a_up = snapshot.joy_y < 127u8.saturating_sub(dz);
                         let a_down = snapshot.joy_y > 127u8.saturating_add(dz);
                         let show = |ui: &mut egui::Ui, arrow: &str, v: &Option<String>, active: bool| {
                             match v {
-                                Some(s) => { ui.colored_label(if active { hot } else { dim }, format!("{arrow}{s}")); }
+                                Some(s) => { let label = egui::RichText::new(format!("{arrow}{s}"));
+                                    ui.label(if active { label.color(ui.visuals().selection.stroke.color).background_color(hot) } else { label.color(dim) }); }
                                 None => { ui.colored_label(unset, format!("{arrow}(unset)")); }
                             }
                         };
@@ -762,8 +807,10 @@ impl MonitorApp {
     // ---- UI-vision placeholders (not wired to real behavior yet) ----
 
     fn render_profiles(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Profiles");
-        ui.label("Click a slot to make it active, then click a profile below to assign it to that slot.");
+        ui.heading("Spielprofile");
+        self.render_game_links(ui);
+        ui.separator();
+        ui.label("Standardbelegung · M-Platz wählen und eine Belegung aus der Liste zuweisen.");
         ui.add_space(6.0);
 
         // Snapshot state under a short read lock.
@@ -799,7 +846,7 @@ impl MonitorApp {
                 .map(|c| [c.0, c.1, c.2])
                 .unwrap_or([cfg.default_color.0, cfg.default_color.1, cfg.default_color.2]);
             ui.horizontal(|ui| {
-                if ui.selectable_label(*m == active, label).clicked() {
+                if ui.add_enabled(self.standard_editable(), egui::SelectableLabel::new(*m == active, label)).clicked() {
                     switch_to = Some(*m);
                 }
                 if ui.checkbox(&mut use_default, "default").changed() {
@@ -821,7 +868,11 @@ impl MonitorApp {
             self.profiles.write().unwrap().set_active(m);
         }
         if let Some((i, c)) = slot_color_change {
-            self.profiles.write().unwrap().set_backlight_slot_color(i, c);
+            {
+                let mut p = self.profiles.write().unwrap();
+                p.set_backlight_slot_color(i, c);
+                if c.is_some() { p.set_backlight_per_profile(true); }
+            }
             if let Err(e) = self.profiles.read().unwrap().persist_backlight() {
                 log::warn!("persist backlight failed: {e:#}");
             }
@@ -849,7 +900,7 @@ impl MonitorApp {
             if ui.button("New profile").clicked() {
                 self.name_prompt = Some(NamePrompt { kind: PromptKind::New, buffer: String::new() });
             }
-            if ui.button("Unassign profile").clicked() {
+            if ui.add_enabled(self.standard_editable(), egui::Button::new("Zuordnung aufheben")).clicked() {
                 do_unassign = true;
             }
         });
@@ -870,7 +921,7 @@ impl MonitorApp {
             for e in &entries {
                 ui.horizontal(|ui| {
                     let is_active_file = active_slot_file.as_deref() == Some(e.filename.as_str());
-                    if ui.selectable_label(is_active_file, &e.display_name).clicked() {
+                    if ui.add_enabled(self.standard_editable(), egui::SelectableLabel::new(is_active_file, &e.display_name)).clicked() {
                         action = Some(Action::Assign(e.filename.clone()));
                     }
                     match (e.source, e.modified) {
@@ -879,6 +930,9 @@ impl MonitorApp {
                         (ProfileSource::User, _) => {}
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Mit Spiel verknüpfen …").clicked() {
+                            action = Some(Action::LinkGame(e.filename.clone()));
+                        }
                         if ui.small_button("Delete").clicked() {
                             action = Some(Action::BeginDelete(e.filename.clone()));
                         }
@@ -899,6 +953,7 @@ impl MonitorApp {
             }
         });
         match action {
+            Some(Action::LinkGame(f)) => self.link_game(f),
             Some(Action::Assign(f)) => self.assign_to_active(&f),
             Some(Action::BeginDelete(f)) => self.try_begin_delete(&f),
             Some(Action::Prompt(p)) => self.name_prompt = Some(p),
@@ -912,6 +967,70 @@ impl MonitorApp {
 
         self.render_name_prompt(ui.ctx(), &dir);
         self.render_delete_confirm(ui.ctx(), &dir, &entries);
+    }
+
+    fn standard_editable(&self) -> bool {
+        let set = self.profiles.read().unwrap();
+        !set.games.locked && set.games.current().is_none()
+    }
+
+    fn render_game_links(&mut self, ui: &mut egui::Ui) {
+        let (links, names, locked, current) = {
+            let set = self.profiles.read().unwrap();
+            let names: Vec<_> = set.games.links.iter().map(|link| set.games.display_name(link).to_owned()).collect();
+            (set.games.links.clone(), names, set.games.locked, set.games.row())
+        };
+        ui.horizontal(|ui| {
+            ui.label(self.profiles.read().unwrap().games.status());
+            if ui.button(if locked { "Entriegeln" } else { "Verriegeln" }).clicked() {
+                self.profiles.write().unwrap().games.toggle_lock();
+            }
+        });
+        #[cfg(target_os = "linux")]
+        if crate::injector::foreground::wayland() {
+            ui.label("Wayland: Profile am G13 auswählen. Automatische Vordergrunderkennung ist unter X11 verfügbar.");
+        }
+        if links.is_empty() {
+            ui.label("Wähle bei einer Belegung unten „Mit Spiel verknüpfen …“ und öffne die Programmdatei des Spiels.");
+            return;
+        }
+        let mut remove = None;
+        egui::ScrollArea::vertical().id_salt("game_links").max_height(120.).show(ui, |ui| {
+            for (i, game) in links.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(if current == i + 1 { "●" } else { "○" });
+                    ui.label(&names[i]).on_hover_text(game.executable.display().to_string());
+                    ui.label(&game.profile);
+                    if ui.small_button("Verknüpfung lösen").clicked() { remove = Some(i); }
+                });
+            }
+        });
+        if let Some(index) = remove {
+            let mut links = links;
+            links.remove(index);
+            self.save_game_links(&links);
+        }
+    }
+
+    fn save_game_links(&mut self, links: &[crate::games::GameLink]) {
+        let result = crate::games::save_links(&self.config_path, links)
+            .and_then(|()| crate::runtime::reload_now(&self.profiles, &self.config_path));
+        self.profiles_status = Some(match result {
+            Ok(()) => "Spielverknüpfungen gespeichert.".into(),
+            Err(e) => format!("Speichern fehlgeschlagen: {e:#}"),
+        });
+    }
+
+    fn link_game(&mut self, filename: String) {
+        let dialog = rfd::FileDialog::new().set_title("Programmdatei des Spiels auswählen");
+        #[cfg(windows)]
+        let dialog = dialog.add_filter("Spielprogramm", &["exe"]);
+        let Some(path) = dialog.pick_file() else { return };
+        let mut links = self.profiles.read().unwrap().games.links.clone();
+        match crate::games::link_game(&mut links, path, filename) {
+            Ok(()) => self.save_game_links(&links),
+            Err(e) => self.profiles_status = Some(format!("Verknüpfen fehlgeschlagen: {e:#}")),
+        }
     }
 
     fn assign_to_active(&mut self, filename: &str) {
@@ -935,7 +1054,6 @@ impl MonitorApp {
     }
 
     fn change_folder(&mut self, current: &std::path::Path) {
-        #[cfg(windows)]
         {
             let picked = rfd::FileDialog::new().set_directory(current).pick_folder();
             let Some(new_dir) = picked else { return };
@@ -950,11 +1068,14 @@ impl MonitorApp {
                 Err(e) => format!("Change folder failed: {e}"),
             });
         }
-        #[cfg(not(windows))]
-        { let _ = current; }
+
     }
 
     fn try_begin_delete(&mut self, filename: &str) {
+        if self.profiles.read().unwrap().games.links.iter().any(|g| g.profile == filename) {
+            self.profiles_status = Some("Zum Löschen zuerst die Spielverknüpfung lösen.".into());
+            return;
+        }
         self.pending_delete = Some(filename.to_string());
     }
 
@@ -1045,6 +1166,9 @@ impl MonitorApp {
     }
 
     fn render_bindings(&mut self, ui: &mut egui::Ui) {
+        if let Some((message, backup)) = &self.import_status {
+            ui.label(message).on_hover_text(format!("Bisherige Profilzuordnung gesichert: {}", backup.display()));
+        }
         // An empty active slot has no bindings to edit — show a notice and bail.
         {
             let set = self.profiles.read().unwrap();
@@ -1060,41 +1184,26 @@ impl MonitorApp {
         let active_name = self.profiles.read().unwrap().active_name().map(String::from);
         if self.edits_for != active_name {
             let set = self.profiles.read().unwrap();
+            if set.active_name() != active_name.as_deref() { return; }
             // Populated (checked above), so active_profile() is Some.
+            let path = set.active_path();
+            if self.edits_for.is_some() && self.draft != self.original {
+                if let Some(previous) = self.draft_path.take() {
+                    self.pending_drafts.insert(previous, std::mem::take(&mut self.draft));
+                }
+            }
             if let Some(profile) = set.active_profile() {
-                let bound = profile.bindings();
-                self.edits = ROWS.iter().flat_map(|row| row.iter()).chain(THUMB.iter())
-                    .map(|&k| (k, bound.get(&k).cloned().unwrap_or_default()))
-                    .collect();
-                self.repeat_edits = ROWS.iter().flat_map(|row| row.iter()).chain(THUMB.iter())
-                    .map(|&k| (k, profile.repeats(k)))
-                    .collect();
-                self.label_edits = ROWS.iter().flat_map(|row| row.iter()).chain(THUMB.iter())
-                    .map(|&k| (k, profile.label(k).unwrap_or_default().to_string()))
-                    .collect();
-                let j = profile.joystick();
-                self.joy_edits = [
-                    j.and_then(|j| j.up.clone()).unwrap_or_default(),
-                    j.and_then(|j| j.down.clone()).unwrap_or_default(),
-                    j.and_then(|j| j.left.clone()).unwrap_or_default(),
-                    j.and_then(|j| j.right.clone()).unwrap_or_default(),
-                ];
+                self.draft.binding_edits = ROWS.iter().flat_map(|row|row.iter()).chain(THUMB.iter()).chain(MODE_KEYS.iter())
+                    .map(|&key|(key,profile.behavior(key))).collect();
+                self.draft.label_edits = self.draft.binding_edits.keys().map(|&key|(key,profile.label(key).unwrap_or_default().to_string())).collect();
+                let dirs=[JoystickDir::Up,JoystickDir::Down,JoystickDir::Left,JoystickDir::Right];
+                self.draft.joy_binding_edits=dirs.map(|dir|profile.joystick_behavior(dir));
+                self.draft.joy_label_edits=dirs.map(|dir|profile.joystick_label(dir).unwrap_or_default().to_string());
             }
             drop(set);
-            let dirs = [crate::config::JoystickDir::Up, crate::config::JoystickDir::Down,
-                        crate::config::JoystickDir::Left, crate::config::JoystickDir::Right];
-            let (jl, jr) = {
-                let set = self.profiles.read().unwrap();
-                match set.active_profile() {
-                    Some(p) => (
-                        dirs.map(|d| p.joystick_label(d).unwrap_or("").to_string()),
-                        dirs.map(|d| p.joystick_repeats(d)),
-                    ),
-                    None => (Default::default(), [false; 4]),
-                }
-            };
-            self.joy_label_edits = jl;
-            self.joy_repeat_edits = jr;
+            self.original = self.draft.clone();
+            if let Some(draft) = self.pending_drafts.remove(&path) { self.draft = draft; }
+            self.draft_path = Some(path);
             self.edits_for = active_name.clone();
             self.save_status = None;
         }
@@ -1114,15 +1223,16 @@ impl MonitorApp {
             }
         };
 
-        let red = egui::Color32::from_rgb(220, 90, 90);
-        let valid_keys: HashSet<String> = build_key_map().into_keys().collect();
-        let all_valid = self.edits.values().all(|b| b.is_empty() || combo_valid(b, &valid_keys));
+        let red = ui.visuals().error_fg_color;
+        let all_valid = self.draft.binding_edits.values().chain(self.draft.joy_binding_edits.iter()).all(|b| b.validate().is_ok());
 
         // Pinned action bar — always visible regardless of window height.
-        egui::TopBottomPanel::bottom("bindings_actions").show_inside(ui, |ui| {
+        egui::TopBottomPanel::bottom("bindings_actions").show_separator_line(false)
+            .frame(egui::Frame::new().fill(design::canvas(ui.ctx())).inner_margin(egui::Margin {left:0,right:0,top:12,bottom:0}))
+            .show_inside(ui, |ui| {
             ui.add_space(4.0);
             if !all_valid {
-                ui.colored_label(red, "Fix the invalid (bad) combos before saving.");
+                ui.colored_label(red, "Bitte die ungültigen Tastenkombinationen vor dem Speichern korrigieren.");
             }
             if is_github && is_modified {
                 if let (Some(origin), Some(path)) = (origin.clone(), active_path.clone()) {
@@ -1132,47 +1242,26 @@ impl MonitorApp {
                 }
             }
             ui.horizontal(|ui| {
-                if ui.add_enabled(all_valid, egui::Button::new("Save")).clicked() {
-                    let bindings: HashMap<G13Key, String> = self.edits.iter()
-                        .filter(|(_, v)| !v.is_empty())
-                        .map(|(k, v)| (*k, v.clone()))
-                        .collect();
-                    let repeat: HashMap<G13Key, bool> = self.repeat_edits.iter()
-                        .filter(|(_, &v)| v)
-                        .map(|(k, &v)| (*k, v))
-                        .collect();
-                    let labels: HashMap<G13Key, String> = self.label_edits.iter()
-                        .filter(|(_, v)| !v.trim().is_empty())
-                        .map(|(k, v)| (*k, v.clone()))
-                        .collect();
-                    let mk = |s: &str| -> Option<String> { let s = s.trim(); if s.is_empty() { None } else { Some(s.to_string()) } };
-                    let jc = JoystickConfig {
-                        up: mk(&self.joy_edits[0]), down: mk(&self.joy_edits[1]),
-                        left: mk(&self.joy_edits[2]), right: mk(&self.joy_edits[3]),
-                    };
-                    let joystick = if jc.up.is_some() || jc.down.is_some() || jc.left.is_some() || jc.right.is_some() {
-                        Some(jc)
-                    } else { None };
-                    let dirs = [crate::config::JoystickDir::Up, crate::config::JoystickDir::Down,
-                                crate::config::JoystickDir::Left, crate::config::JoystickDir::Right];
-                    let mut joystick_labels = HashMap::new();
-                    let mut joystick_repeat = HashMap::new();
-                    for (i, d) in dirs.iter().enumerate() {
-                        if self.joy_edits[i].trim().is_empty() { continue; } // no key -> skip
-                        let lbl = self.joy_label_edits[i].trim();
-                        if !lbl.is_empty() { joystick_labels.insert(*d, lbl.to_string()); }
-                        if self.joy_repeat_edits[i] { joystick_repeat.insert(*d, true); }
-                    }
-                    match self.profiles.write().unwrap().save_active_bindings(
-                        bindings, repeat, labels, joystick, joystick_labels, joystick_repeat) {
-                        Ok(()) => self.save_status = Some("saved".to_string()),
+                if ui.add_enabled(all_valid, design::primary(ui,"Belegung speichern")).clicked() {
+                    let mut set=self.profiles.write().unwrap();
+                    let result=(|| -> Result<()> {
+                        anyhow::ensure!(set.active_name() == self.edits_for.as_deref(), "Das aktive Profil hat gewechselt. Bitte die Auswahl prüfen.");
+                        let mut profile=set.active_profile().cloned().ok_or_else(||anyhow::anyhow!("Kein aktives Profil"))?;
+                        let dirs=[JoystickDir::Up,JoystickDir::Down,JoystickDir::Left,JoystickDir::Right];
+                        profile.set_behaviors(self.draft.binding_edits.clone(),dirs.into_iter().zip(self.draft.joy_binding_edits.clone()).collect())?;
+                        profile.set_labels(self.draft.label_edits.clone());
+                        profile.set_joystick_labels(dirs.into_iter().zip(self.draft.joy_label_edits.clone()).collect());
+                        set.save_editor_profile(profile)
+                    })();
+                    match result {
+                        Ok(()) => { self.original = self.draft.clone(); self.save_status = Some("Belegung gespeichert".into()); }
                         Err(e) => {
                             log::warn!("save failed: {e:#}");
                             self.save_status = Some(format!("save failed: {e:#}"));
                         }
                     }
                 }
-                if ui.button("Revert edits").clicked() {
+                if ui.button("Änderungen verwerfen").clicked() {
                     self.edits_for = None; // forces a reload from the profile next frame
                 }
                 if let Some(s) = &self.save_status {
@@ -1185,46 +1274,54 @@ impl MonitorApp {
             ui.add_space(4.0);
         });
 
-        // Central content (fills the space above the pinned action bar).
-        ui.heading("Bindings");
-        match &active_name {
-            Some(n) => ui.label(format!("Editing profile: {n}")),
-            None => ui.label("No profile loaded"),
-        };
-        if is_github {
-            if is_modified {
-                ui.weak("From GitHub · edited — your changes differ from the downloaded version.");
-            } else {
-                ui.weak("From GitHub — your edits will mark this profile as edited.");
-            }
-        }
-        ui.weak("Combo = optional modifiers (ctrl / shift / alt / win) + one key, held while \
-                 the G-key is held. Examples: ctrl+c, ctrl+shift+z, win+d. Modifiers alone are \
-                 allowed (e.g. shift, ctrl+shift). Keys: a-z, 0-9, f1-f24, enter, esc, space, \
-                 tab, arrows, home/end, pageup/pagedown, insert/delete, and media: playpause, \
-                 nexttrack, prevtrack, volup, voldown, mute (media keys tap). Empty = unmapped.");
-        ui.weak("Tick 'repeat' to auto-repeat a key while held (like a keyboard). Repeat \
-                 timing (delay/rate) is set in config.toml under [autorepeat].");
-        ui.add_space(6.0);
-
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for &key in ROWS.iter().flat_map(|row| row.iter()) {
-                render_binding_row(ui, key, &mut self.edits, &mut self.repeat_edits, &mut self.label_edits, &valid_keys);
-            }
-            ui.add_space(6.0);
-            ui.separator();
-            ui.label("Thumb buttons");
-            for &key in THUMB.iter() {
-                render_binding_row(ui, key, &mut self.edits, &mut self.repeat_edits, &mut self.label_edits, &valid_keys);
-            }
-            ui.add_space(6.0);
-            ui.separator();
-            ui.label("Joystick");
-            for (i, name) in ["Up", "Down", "Left", "Right"].into_iter().enumerate() {
-                render_mapping_row(ui, name, &mut self.joy_edits[i], &mut self.joy_label_edits[i],
-                    &mut self.joy_repeat_edits[i], &valid_keys);
-            }
+        // The view selector controls presentation; profile selection stays on Profiles.
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y=4.;
+                ui.heading("Deine Tasten. Dein Ablauf.");
+                design::caption(ui,"Wähle eine Taste auf der G13 und bearbeite ihre Funktion.");
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+                ui.selectable_value(&mut self.bindings_list,true,"Liste");
+                ui.selectable_value(&mut self.bindings_list,false,"Geräteansicht");
+            });
         });
+        if is_github && is_modified {
+            design::caption(ui,"Dieses Profil enthält eigene Änderungen an einer GitHub-Vorlage.");
+        }
+        ui.add_space(8.);
+        ui.ctx().request_repaint_after(Duration::from_millis(150));
+        let (display_name, (r, g, b)) = {
+            let profiles = self.profiles.read().unwrap();
+            let name = profiles.active_profile()
+                .and_then(|profile| profile.meta_name())
+                .map(str::to_owned)
+                .or_else(|| active_name.clone())
+                .unwrap_or_else(|| "Kein Profil geladen".into());
+            (name, profiles.desired_led_state(false).rgb)
+        };
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(18., 14.), egui::Sense::hover());
+            ui.painter().rect_filled(rect, 3., egui::Color32::from_rgb(r, g, b));
+            ui.painter().rect_stroke(
+                rect, 3., ui.visuals().widgets.inactive.bg_stroke, egui::StrokeKind::Inside,
+            );
+            ui.label(format!("Tastenbeleuchtung · {}", crate::led::Color(r, g, b).to_hex()));
+        });
+        if !self.bindings_list {
+            self.render_device_editor(ui, &display_name, [r, g, b]);
+        } else {
+            ui.weak("Öffne eine Taste, um Einzelaktion, Makro und Doppelklick zu bearbeiten.");
+            egui::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui| {
+                for &key in MODE_KEYS.iter().chain(ROWS.iter().flat_map(|row|row.iter())).chain(THUMB.iter()) {
+                    action_editor::row(ui,&format!("{key:?}"),self.draft.binding_edits.entry(key).or_default(),self.draft.label_edits.entry(key).or_default());
+                }
+                ui.separator();ui.label("Joystick");
+                for (i,name) in ["Oben","Unten","Links","Rechts"].into_iter().enumerate() {
+                    action_editor::row(ui,name,&mut self.draft.joy_binding_edits[i],&mut self.draft.joy_label_edits[i]);
+                }
+            });
+        }
 
         if let Some((path, origin)) = self.pending_revert.clone() {
             let mut go = false;
@@ -1261,6 +1358,104 @@ impl MonitorApp {
         }
     }
 
+    fn lcd_frame(&self) -> crate::lcd::Framebuffer {
+        self.lcd_live.lock().map(|data| data.frame.clone()).unwrap_or_else(|_| crate::lcd::Framebuffer::new())
+    }
+
+    fn render_device_editor(&mut self, ui: &mut egui::Ui, profile: &str, rgb: [u8; 3]) {
+        use geometry::Selection;
+        let fb=self.lcd_frame();
+        let size=ui.available_size();
+        let right_width=380.;
+        let left_width=(size.x-right_width-20.).max(300.);
+        let count=self.draft.binding_edits.values().chain(self.draft.joy_binding_edits.iter()).filter(|b|!b.is_empty()).count();
+        let captions=self.draft.binding_edits.iter().map(|(k,b)|(*k,action_editor::summary(b))).collect();
+        let joy_captions=self.draft.joy_binding_edits.each_ref().map(action_editor::summary);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x=20.;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(egui::vec2(left_width,size.y),egui::Layout::top_down(egui::Align::Min),|ui| {
+                    design::card(ui).show(ui,|ui| {
+                        ui.set_width((left_width-42.).max(1.));
+                        ui.set_height((size.y-42.).max(200.));
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y=2.;
+                                ui.label(egui::RichText::new(profile).size(14.).strong().color(ui.visuals().text_color()));
+                                design::caption(ui,&format!("{count} Belegungen"));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
+                                egui::ComboBox::from_id_salt("device-zoom").width(145.)
+                                    .selected_text(if self.device_view.overview {"Gesamte G13"}else{"Bearbeitungszoom"})
+                                    .show_ui(ui,|ui| {
+                                        ui.selectable_value(&mut self.device_view.overview,false,"Bearbeitungszoom");
+                                        ui.selectable_value(&mut self.device_view.overview,true,"Gesamte G13");
+                                    });
+                            });
+                        });
+                        self.device_view.show(ui,&mut self.selection,&captions,&self.draft.label_edits,
+                            &joy_captions,&self.draft.joy_label_edits,profile,&fb,rgb);
+                    });
+                });
+                ui.allocate_ui_with_layout(egui::vec2(right_width,size.y),egui::Layout::top_down(egui::Align::Min),|ui| {
+                    design::card(ui).show(ui,|ui| {
+                        ui.set_width(right_width-42.);
+                        ui.set_height((size.y-42.).max(200.));
+                        egui::ScrollArea::vertical().id_salt("device_details").auto_shrink([false,false]).show(ui,|ui| {
+                            ui.spacing_mut().item_spacing.y=8.;
+                            let (name,badge)=match self.selection {
+                                Selection::Key(G13Key::Btn1)=>("Daumentaste 1".into(),"B1".into()),
+                                Selection::Key(G13Key::Btn2)=>("Daumentaste 2".into(),"B2".into()),
+                                Selection::Key(G13Key::Stick)=>("Joystick-Klick".into(),"JS".into()),
+                                Selection::Key(k)=>(format!("{k:?}"),format!("{k:?}")),
+                                Selection::Joystick(i)=>(format!("Joystick {}",["oben","unten","links","rechts"][i]),["↑","↓","←","→"][i].into()),
+                            };
+                            ui.horizontal(|ui| {
+                                let (rect,_)=ui.allocate_exact_size(egui::vec2(46.,46.),egui::Sense::hover());
+                                let accent=ui.visuals().selection.bg_fill;
+                                ui.painter().rect_filled(rect,9.,accent.gamma_multiply(0.14));
+                                ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,badge,egui::FontId::proportional(16.),accent);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y=3.;
+                                    ui.label(egui::RichText::new(&name).size(20.).strong().color(ui.visuals().text_color()));
+                                    design::caption(ui,"Belegung bearbeiten");
+                                });
+                            });
+                            ui.separator();
+                            match self.selection {
+                                Selection::Key(G13Key::M1|G13Key::M2|G13Key::M3)=>{
+                                    ui.small(format!("Ohne eigene Belegung: Profil {name} wählen."));
+                                }
+                                Selection::Key(G13Key::MR)=>{ui.small("Ohne eigene Belegung: Aktiv/Testmodus umschalten.");}
+                                _=>{}
+                            }
+                            let (binding,label)=match self.selection {
+                                Selection::Key(k)=>(self.draft.binding_edits.entry(k).or_default(),self.draft.label_edits.entry(k).or_default()),
+                                Selection::Joystick(i)=>(&mut self.draft.joy_binding_edits[i],&mut self.draft.joy_label_edits[i]),
+                            };
+                            ui.push_id(name,|ui|action_editor::edit(ui,binding,label));
+                            ui.add_space(10.);
+                            ui.separator();
+                            ui.collapsing("Joystick-Richtungen",|ui| {
+                                for (i,direction) in ["Oben","Unten","Links","Rechts"].into_iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        if ui.selectable_label(self.selection==Selection::Joystick(i),direction).clicked(){self.selection=Selection::Joystick(i);}
+                                        ui.weak(if joy_captions[i].is_empty(){"Nicht belegt"}else{&joy_captions[i]});
+                                    });
+                                }
+                            });
+                            ui.collapsing("Verfügbare Tasten",|ui| {
+                                ui.small("a–z, 0–9, f1–f24, enter, esc, space, tab, up, down, left, right, home, end, pageup, pagedown, insert, delete.");
+                                ui.small("Kombinationen mit ctrl, shift, alt und win, z. B. ctrl+shift+z.");
+                                ui.small("Multimedia: playpause, nexttrack, prevtrack, volup, voldown, mute.");
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    }
+
     fn render_catalog(&mut self, ui: &mut egui::Ui) {
         ui.heading("Catalog");
         ui.label("Download curated profiles from the g13-driver GitHub repo.");
@@ -1281,7 +1476,7 @@ impl MonitorApp {
             crate::catalog::CatalogState::Loading =>
                 { ui.weak("Loading…"); }
             crate::catalog::CatalogState::Failed(msg) =>
-                { ui.colored_label(egui::Color32::from_rgb(220,90,90), msg); }
+                { ui.colored_label(ui.visuals().error_fg_color, msg); }
             crate::catalog::CatalogState::Loaded(entries) => {
                 let local_origins: std::collections::HashSet<String> = crate::profiles::list(&dir)
                     .into_iter().filter_map(|e| e.origin).collect();
@@ -1331,189 +1526,116 @@ impl MonitorApp {
         });
     }
 
-    fn render_lcd(&self, ui: &mut egui::Ui) {
-        ui.heading("LCD  (160 × 43)");
-        ui.label("Live preview of what the G13's screen shows.");
-        ui.add_space(8.0);
-
-        // Controls for the `[lcd]` config. `cfg` is a `Copy` snapshot read in its own
-        // statement so the read guard drops immediately — each setter `write()` below
-        // (and the final `persist_lcd()` read) is its own statement, never overlapping.
-        let cfg = self.profiles.read().unwrap().lcd_config();
-        let mut changed = false;
-
-        egui::ComboBox::from_label("Line 1 left")
-            .selected_text(cfg.line1_left.as_str())
-            .show_ui(ui, |ui| {
-                for opt in [crate::lcd::Line1Left::Name, crate::lcd::Line1Left::Version] {
-                    if ui.selectable_label(cfg.line1_left == opt, opt.as_str()).clicked() {
-                        self.profiles.write().unwrap().set_lcd_line1_left(opt);
-                        changed = true;
-                    }
-                }
-            });
-        let mut clock = cfg.line1_clock;
-        if ui.checkbox(&mut clock, "Clock").changed() {
-            self.profiles.write().unwrap().set_lcd_line1_clock(clock);
-            changed = true;
-        }
-
-        egui::ComboBox::from_label("Line 1 mode")
-            .selected_text(cfg.line1_mode.as_str())
-            .show_ui(ui, |ui| {
-                for opt in [
-                    crate::lcd::ModeDisplay::Label,
-                    crate::lcd::ModeDisplay::Icon,
-                    crate::lcd::ModeDisplay::Off,
-                ] {
-                    if ui.selectable_label(cfg.line1_mode == opt, opt.as_str()).clicked() {
-                        self.profiles.write().unwrap().set_lcd_line1_mode(opt);
-                        changed = true;
-                    }
-                }
-            });
-
-        egui::ComboBox::from_label("Line 2 source")
-            .selected_text(cfg.line2_source.as_str())
-            .show_ui(ui, |ui| {
-                for opt in [crate::lcd::Line2Source::Filename, crate::lcd::Line2Source::Display] {
-                    if ui.selectable_label(cfg.line2_source == opt, opt.as_str()).clicked() {
-                        self.profiles.write().unwrap().set_lcd_line2_source(opt);
-                        changed = true;
-                    }
-                }
-            });
-
-        egui::ComboBox::from_label("Line 3 trigger")
-            .selected_text(cfg.line3_trigger.as_str())
-            .show_ui(ui, |ui| {
-                for opt in [crate::lcd::Line3Trigger::Last, crate::lcd::Line3Trigger::Held] {
-                    if ui.selectable_label(cfg.line3_trigger == opt, opt.as_str()).clicked() {
-                        self.profiles.write().unwrap().set_lcd_line3_trigger(opt);
-                        changed = true;
-                    }
-                }
-            });
-        let mut mapping = cfg.line3_mapping;
-        if ui.checkbox(&mut mapping, "Show mapping").changed() {
-            self.profiles.write().unwrap().set_lcd_line3_mapping(mapping);
-            changed = true;
-        }
-        let mut label = cfg.line3_label;
-        if ui.checkbox(&mut label, "Show label").changed() {
-            self.profiles.write().unwrap().set_lcd_line3_label(label);
-            changed = true;
-        }
-
-        if changed {
-            if let Err(e) = self.profiles.read().unwrap().persist_lcd() {
-                log::warn!("persist lcd failed: {e:#}");
-            }
-        }
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(8.0);
-
-        // Build the same model + config the poller uses. `cfg` is fetched (and its
-        // read guard dropped) before the tracker lock, so we never hold a
-        // `profiles.read()` guard across `tracker.lock()` (see consumer_loop /
-        // on_event, which takes `profiles.read()` while holding the tracker lock).
-        let cfg = self.profiles.read().unwrap().lcd_config();
-        let clock = if cfg.line1_clock { Some(crate::lcd::local_hh_mm()) } else { None };
-        let last = self.tracker.lock().unwrap().current(cfg.line3_trigger);
-        let model = {
-            let set = self.profiles.read().unwrap();
-            crate::lcd::LcdModel {
-                mode: if self.dry_run.load(Ordering::Relaxed) {
-                    crate::lcd::Mode::DryRun
-                } else {
-                    crate::lcd::Mode::Active
-                },
-                slot: set.active(),
-                filename: set.active_name_stem().map(str::to_string),
-                display_name: set.active_profile().and_then(|p| p.meta_name()).map(str::to_string),
-                last,
-                clock,
-            }
-        };
-        let fb = crate::lcd::render(&model, &cfg);
-
-        // Paint at 3× on a dark-green panel.
-        let scale = 3.0;
-        let size = egui::vec2(crate::lcd::LCD_W as f32 * scale, crate::lcd::LCD_H as f32 * scale);
-        let (resp, painter) = ui.allocate_painter(size, egui::Sense::hover());
-        let o = resp.rect.left_top();
-        painter.rect_filled(resp.rect, 2.0, egui::Color32::from_rgb(20, 30, 24));
-        let on = egui::Color32::from_rgb(150, 245, 170);
-        for y in 0..crate::lcd::LCD_H {
-            for x in 0..crate::lcd::LCD_W {
-                if fb.get(x, y) {
-                    let p = o + egui::vec2(x as f32 * scale, y as f32 * scale);
-                    painter.rect_filled(
-                        egui::Rect::from_min_size(p, egui::vec2(scale, scale)),
-                        0.0, on,
-                    );
-                }
-            }
-        }
-        ui.add_space(6.0);
-        ui.weak("Press G-keys / switch profiles to see the display update.");
+    fn render_lcd(&mut self, ui: &mut egui::Ui) {
+        applets::show(ui, &self.profiles, &self.lcd_live, &mut self.lcd_save_error);
     }
 
-    fn render_settings(&self, ui: &mut egui::Ui) {
-        ui.heading("Settings");
+    fn render_settings(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| self.render_settings_content(ui));
+    }
+
+    fn render_settings_content(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Einstellungen");
+        ui.add_space(8.0);
+        ui.label("Arbeitsverzeichnis für Einstellungen und Profile");
+        ui.add(egui::TextEdit::singleline(&mut self.working_directory_edit)
+            .desired_width(f32::INFINITY));
+        ui.horizontal(|ui| {
+            if ui.button("Ordner auswählen …").clicked() {
+                if let Some(directory) = rfd::FileDialog::new()
+                    .set_title("G13-Arbeitsverzeichnis (mit config.toml)")
+                    .set_directory(&self.saved_working_directory)
+                    .pick_folder() {
+                    self.working_directory_edit = directory.to_string_lossy().into_owned();
+                    self.working_directory_status = None;
+                }
+            }
+            if ui.button("Verzeichnis speichern").clicked() {
+                match crate::app_paths::save_working_directory(
+                    std::path::Path::new(self.working_directory_edit.trim())) {
+                    Ok(directory) => {
+                        self.working_directory_edit = directory.to_string_lossy().into_owned();
+                        let changed = self.config_path.parent() != Some(directory.as_path());
+                        self.saved_working_directory = directory;
+                        self.working_directory_status = Some((false, if changed {
+                            "Gespeichert. Das neue Verzeichnis wird beim nächsten Programmstart verwendet."
+                        } else {
+                            "Arbeitsverzeichnis gespeichert. Das Programm kann direkt gestartet werden."
+                        }.into()));
+                    }
+                    Err(error) => self.working_directory_status = Some((true, format!("{error:#}"))),
+                }
+            }
+            if self.config_path.parent() != Some(self.saved_working_directory.as_path())
+                && ui.button("Jetzt neu starten").clicked() {
+                let result = (|| -> anyhow::Result<()> {
+                    let mut command = std::process::Command::new(std::env::current_exe()?);
+                    command.args(["--restart", "--settings"]);
+                    #[cfg(windows)]
+                    { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+                    command.spawn()?;
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => {
+                        self.quit.store(true, Ordering::Relaxed);
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(error) => self.working_directory_status = Some((true,
+                        format!("Neustart fehlgeschlagen: {error:#}"))),
+                }
+            }
+        });
+        if let Some((error, message)) = &self.working_directory_status {
+            if *error { ui.colored_label(ui.visuals().error_fg_color, message); }
+            else { ui.label(message); }
+        }
+        ui.weak("Wähle einen vorhandenen G13-Datenordner mit config.toml. Änderungen gelten nach einem Neustart.");
+        ui.label(format!("Aktive Konfiguration: {}", self.config_path.display()));
+        ui.label(format!("Profilordner: {}", self.profiles.read().unwrap().profiles_dir().display()));
+        ui.add_space(8.0);
+        ui.separator();
         ui.add_space(8.0);
         let mut dry = self.dry_run.load(Ordering::Relaxed);
         if ui.checkbox(&mut dry, "Start in Dry-run (safe)").changed() {
             self.dry_run.store(dry, Ordering::Relaxed);
         }
-        #[cfg(windows)]
         {
             let mut on = crate::autostart::is_enabled();
-            if ui.checkbox(&mut on, "Launch at login").changed() {
+            if ui.checkbox(&mut on, "Bei der Anmeldung automatisch starten").changed() {
                 let r = if on { crate::autostart::enable() } else { crate::autostart::disable() };
                 if let Err(e) = r {
                     log::warn!("autostart toggle failed: {e:#}");
-                    ui.colored_label(egui::Color32::from_rgb(220, 90, 90), format!("failed: {e:#}"));
+                    ui.colored_label(ui.visuals().error_fg_color, format!("failed: {e:#}"));
                 }
             }
         }
         ui.add_space(10.0);
         ui.separator();
         ui.label(format!("Version: {}", env!("G13_VERSION")));
-        let status = self.update_status.lock().unwrap().clone();
-        match status {
-            crate::update::UpdateStatus::Checking => { ui.weak("Checking for updates…"); }
-            crate::update::UpdateStatus::UpToDate => { ui.weak("Up to date."); }
-            crate::update::UpdateStatus::Installing => { ui.weak("Updating… the app will restart."); }
-            crate::update::UpdateStatus::Failed(msg) => {
-                ui.colored_label(egui::Color32::from_rgb(220, 90, 90), msg);
-            }
-            crate::update::UpdateStatus::Available(u) => {
-                ui.colored_label(egui::Color32::from_rgb(95, 200, 130),
-                    format!("Update available: v{}", u.version));
-                #[cfg(windows)]
-                if ui.button("Update now").clicked() {
-                    let status = self.update_status.clone();
-                    let upd = u.clone();
-                    *status.lock().unwrap() = crate::update::UpdateStatus::Installing;
-                    std::thread::spawn(move || {
-                        if let Err(e) = crate::update::apply::install(&upd) {
-                            log::warn!("update failed: {e:#}");
-                            *status.lock().unwrap() =
-                                crate::update::UpdateStatus::Failed(format!("update failed: {e:#}"));
-                        }
-                        // On success install() self-restarts and never returns here.
-                    });
+        #[cfg(target_os = "linux")]
+        {
+            let mut layout = crate::app_paths::keyboard_layout();
+            let old = layout.clone();
+            egui::ComboBox::from_id_salt("linux-keyboard-layout")
+                .selected_text(if layout == "de" { "Deutsch · QWERTZ" } else { "US · QWERTY" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut layout, "de".into(), "Deutsch · QWERTZ");
+                    ui.selectable_value(&mut layout, "us".into(), "US · QWERTY");
+                });
+            if layout != old {
+                if let Err(error) = crate::app_paths::save_keyboard_layout(&layout) {
+                    self.working_directory_status = Some((true, error.to_string()));
                 }
             }
-            crate::update::UpdateStatus::Idle => {}
-        }
-        if ui.button("Check for updates").clicked() {
-            spawn_update_check(self.update_status.clone(), ui.ctx().clone(), true);
+            ui.weak("Tastaturlayout der Linux-Sitzung auswählen. Änderungen gelten nach einem Programmneustart.");
+            ui.weak("Updates werden durch Installation eines neuen .deb-Pakets eingespielt.");
         }
         ui.add_space(6.0);
+        #[cfg(windows)]
         ui.weak("Close or minimize hides to the tray; the driver keeps running. Quit from the tray to exit.");
+        #[cfg(target_os = "linux")]
+        ui.weak("Minimieren lässt die G13 weiterlaufen. Fenster schließen beendet das Programm.");
         ui.add_space(8.0);
         ui.separator();
         ui.label("Joystick deadzone");
@@ -1528,43 +1650,9 @@ impl MonitorApp {
 
         ui.add_space(8.0);
         ui.separator();
-        ui.label("Backlight");
-        let cfg = self.profiles.read().unwrap().backlight_config();
-
-        // Default color (used by any profile without its own color).
-        let mut changed = false;
-        let mut rgb = [cfg.default_color.0, cfg.default_color.1, cfg.default_color.2];
-        ui.horizontal(|ui| {
-            ui.label("Default color");
-            if egui::color_picker::color_edit_button_srgb(ui, &mut rgb).changed() {
-                changed = true;
-            }
-        });
-        if changed {
-            self.profiles.write().unwrap()
-                .set_backlight_default_color(crate::led::Color(rgb[0], rgb[1], rgb[2]));
-        }
-
-        // Brightness 0-100%.
-        let mut pct = (cfg.brightness * 100.0).round() as u32;
-        if ui.add(egui::Slider::new(&mut pct, 0..=100).text("Brightness %")).changed() {
-            self.profiles.write().unwrap().set_backlight_brightness(pct as f32 / 100.0);
-            changed = true;
-        }
-
-        // M-key indicator toggle.
-        let mut ind = cfg.mkey_indicator;
-        if ui.checkbox(&mut ind, "Light active profile's M-key").changed() {
-            self.profiles.write().unwrap().set_backlight_mkey_indicator(ind);
-            changed = true;
-        }
-
-        if changed {
-            if let Err(e) = self.profiles.read().unwrap().persist_backlight() {
-                log::warn!("persist backlight failed: {e:#}");
-            }
-        }
-        ui.weak("Applies to the whole keypad; brightness 0 turns the backlight off.");
+        ui.label("Beleuchtung");
+        if ui.button("Farbkreis und Helligkeit öffnen").clicked() { self.tab = Tab::Lighting; }
+        ui.weak("Farbe, Helligkeit und Profilfarben findest Du unter Beleuchtung.");
     }
 
     /// Static usage guide. Read-only, no locks needed.
@@ -1578,29 +1666,32 @@ impl MonitorApp {
             ui.heading("Active vs Dry-run");
             ui.label("Active injects your key bindings into whatever app has focus; Dry-run \
                 pauses injection so you can test the keypad safely without sending keystrokes \
-                anywhere. Press the MR key (or the tray menu / the toggle on the Settings tab) \
+                anywhere. Press the MR key when it has no custom binding (or use the tray menu / the toggle on the Settings tab) \
                 to switch — the LCD mode box and the tray icon reflect the current mode, and \
                 the MR LED lights up while in Dry-run (when the M-key indicator is enabled).");
             ui.add_space(6.0);
 
             ui.heading("First-time setup");
+            #[cfg(windows)]
             ui.label("Before the app can talk to the G13, install the WinUSB driver for it \
                 using Zadig — see docs/zadig-setup.md for step-by-step instructions. This is a \
                 one-time setup per machine.");
             ui.add_space(6.0);
 
+            #[cfg(target_os = "linux")]
+            ui.label("Das .deb-Paket richtet USB- und uinput-Zugriff ein. Danach neu anmelden und die G13 neu anschließen. Das Programm als normaler Benutzer starten. Profile liegen unter ~/.local/share/g13-control/profiles. Autostart und Tastaturlayout sind unter Einstellungen verfügbar.");
             ui.heading("Tabs");
             ui.label("Monitor — a live view of the keypad: G-keys, thumb buttons and the \
                 joystick light up as you press them. Safe to use in Dry-run.");
             ui.label("Profiles — the M1/M2/M3 slots, each backed by its own profile file in a \
-                folder. Switch the active profile with the M-keys on the device or from this tab.");
+                folder. Switch the active profile with unassigned M-keys on the device or from this tab.");
             ui.label("Bindings — edit the active profile: for each G-key, thumb button and \
                 joystick direction you can set a key or combo, an optional label, and an \
                 auto-repeat toggle.");
             ui.label("Catalog — browse, download and revert community-shared profiles.");
             ui.label("LCD — choose what each of the 3 LCD lines shows, with a live preview.");
             ui.label("Settings — backlight color (per profile) and brightness, the M-key \
-                indicator, joystick deadzone, launch-at-login, and update checks.");
+                indicator, joystick deadzone, and launch-at-login.");
             ui.add_space(6.0);
 
             ui.heading("Tray & window");
@@ -1609,8 +1700,9 @@ impl MonitorApp {
             ui.add_space(6.0);
 
             ui.heading("Config file");
-            ui.label("The app loads config.toml next to the executable (or the current \
-                working directory). Changes made in the GUI are saved back to that file.");
+            ui.label("Das Arbeitsverzeichnis wird unter Einstellungen dauerhaft gespeichert. \
+                Die EXE kann direkt gestartet werden; der Startordner einer Verknüpfung spielt keine Rolle. \
+                Änderungen an Konfiguration und Profilen werden im gewählten Verzeichnis gespeichert.");
         });
     }
 }
@@ -1632,7 +1724,9 @@ fn open_folder(dir: &std::path::Path) {
     let _ = std::process::Command::new("explorer").arg(dir).spawn();
 }
 #[cfg(not(windows))]
-fn open_folder(_dir: &std::path::Path) {}
+fn open_folder(dir: &std::path::Path) {
+    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+}
 
 #[cfg(test)]
 mod tests {

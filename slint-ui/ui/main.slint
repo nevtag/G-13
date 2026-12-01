@@ -1,0 +1,266 @@
+
+import { LineEdit, CheckBox, Slider, Palette } from "std-widgets.slint";
+import { Theme, Caption, Heading, Divider, Icon, Action, NavButton, Card, KeyItem } from "components.slint";
+export { Theme, KeyItem }
+export component MainWindow inherits Window {
+    title: "G13 Control · Slint";
+    preferred-width: 1320px; preferred-height: 870px; min-width: 1100px; min-height: 740px;
+    max-width: 16384px; max-height: 16384px;
+    background: Theme.canvas; default-font-family: "Segoe UI"; default-font-size: 14px;
+    property <bool> use-dark: Theme.dark;
+    init => { Palette.color-scheme = root.use-dark ? ColorScheme.dark : ColorScheme.light; }
+    changed use-dark => { Palette.color-scheme = root.use-dark ? ColorScheme.dark : ColorScheme.light; }
+    in-out property <int> page: 0;
+    in-out property <int> mode: 0;
+    in-out property <string> profile-name;
+    in-out property <string> selected-id: "G1";
+    in-out property <string> selected-name: "G1";
+    in-out property <string> action-name;
+    in-out property <string> binding;
+    in-out property <bool> repeat;
+    in-out property <bool> valid-binding: true;
+    in-out property <bool> dirty;
+    in-out property <bool> connected;
+    in-out property <int> binding-count;
+    in-out property <string> status: "Deine Belegungen sind als Vorschau geladen.";
+    in property <[KeyItem]> keys;
+    in property <image> device-image;
+    in property <image> lcd-image;
+    in-out property <int> applet: 0;
+    in-out property <string> applet-detail;
+    in-out property <string> color-hex: "#00AAFF";
+    in-out property <float> brightness: 100;
+    in-out property <color> backlight: #00aaff;
+    callback select-key(string);
+    callback select-mode(int);
+    callback edit-label(string);
+    callback edit-binding(string);
+    callback edit-repeat(bool);
+    callback clear-binding();
+    callback save-draft();
+    callback reset-draft();
+    callback change-color(string, float);
+    callback choose-applet(int);
+    callback timer-action(int);
+    callback reload();
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 78px; background: Theme.surface;
+            HorizontalLayout {
+                padding-left: 28px; padding-right: 28px; spacing: 14px;
+                Rectangle { width: 44px;
+                  Rectangle { y: (parent.height - self.height) / 2; width: 44px; height: 44px; border-radius: 12px; background: Theme.accent.with-alpha(0.15);
+                    Text { text: "G13"; font-size: 17px; font-weight: 700; color: Theme.accent; horizontal-alignment: center; vertical-alignment: center; }
+                  }
+                }
+                VerticalLayout { spacing: 2px; alignment: center;
+                    Text { text: "G13 Control"; font-size: 22px; font-weight: 600; color: Theme.text; }
+                    Caption { text: "Logitech Advanced Gameboard"; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle { width: 9px;
+                    Rectangle { y: (parent.height - self.height) / 2; width: 9px; height: 9px; border-radius: 5px; background: root.connected ? #54ca82 : Theme.muted; }
+                }
+                Text { text: root.connected ? "Verbunden" : "Nicht verbunden"; color: root.connected ? (Theme.dark ? #79dda0 : #1c7541) : Theme.muted; vertical-alignment: center; font-size: 13px; }
+                Rectangle { width: 12px; }
+                Rectangle { width: 125px;
+                  Rectangle { y: (parent.height - self.height) / 2; width: 125px; height: 28px; border-radius: 14px; background: Theme.raised;
+                    Text { text: "SLINT  ·  VORSCHAU"; font-size: 10px; font-weight: 600; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+                  }
+                }
+            }
+        }
+        Rectangle {
+            height: 82px; background: Theme.surface;
+            HorizontalLayout {
+                padding-left: 24px; padding-right: 24px; padding-top: 4px; padding-bottom: 9px; spacing: 8px;
+                NavButton { text: "Tastenbelegung"; icon: @image-url("../../assets/logitech-g13/navigation/gkey_off.png"); selected: root.page == 0; clicked => {root.page = 0;} }
+                NavButton { text: "Profile"; icon: @image-url("../../assets/logitech-g13/navigation/profiletogo_off.png"); selected: root.page == 1; clicked => {root.page = 1;} }
+                NavButton { text: "Display"; icon: @image-url("../../assets/logitech-g13/navigation/lcd_off.png"); selected: root.page == 2; clicked => {root.page = 2;} }
+                NavButton { text: "Beleuchtung"; icon: @image-url("../../assets/logitech-g13/navigation/backlight_off.png"); selected: root.page == 3; clicked => {root.page = 3;} }
+                NavButton { text: "Einstellungen"; icon: @image-url("../../assets/logitech-g13/navigation/btn_settings_off.png"); selected: root.page == 4; clicked => {root.page = 4;} }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        Divider { }
+        Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 24px; spacing: 18px;
+                HorizontalLayout {
+                    height: 52px; spacing: 12px;
+                    VerticalLayout { spacing: 4px;
+                        Heading { text: root.page == 0 ? "Deine Tasten. Dein Ablauf." : root.page == 1 ? "Profile & Belegungssätze" : root.page == 2 ? "Ein Display, viele Möglichkeiten." : root.page == 3 ? "Deine Farbe für die G13." : "So, wie Du arbeiten möchtest."; }
+                        Caption { text: root.page == 0 ? "Wähle eine Taste auf der G13 und bearbeite ihre Funktion." : root.page == 1 ? "Deine Logitech-Belegungen, übersichtlich in drei Sätzen." : root.page == 2 ? "Wähle ein Applet und sieh die Anzeige direkt in der Vorschau." : root.page == 3 ? "Farbe und Helligkeit direkt am Gerätebild ausprobieren." : "Oberfläche, Darstellung und Informationen zur Vorschau."; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if root.page == 0: HorizontalLayout {
+                    spacing: 20px;
+                    Card {
+                        horizontal-stretch: 1;
+                        VerticalLayout { padding: 18px; spacing: 8px;
+                            HorizontalLayout { height: 30px;
+                                Text { text: root.profile-name; color: Theme.text; font-size: 14px; font-weight: 600; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Caption { text: root.binding-count + " Belegungen"; }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1; clip: true;
+                                stage := Rectangle {
+                                    width: min(parent.width, parent.height * 670 / 520); height: self.width * 520 / 670;
+                                    x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                                    property <float> scale: self.width / 670px;
+                                    Image { x: 0px; y: 0px; width: 600px * stage.scale; height: stage.height; source: root.device-image; source-clip-x: 0; source-clip-width: 600; source-clip-y: 130; source-clip-height: 520; image-fit: fill; }
+                                    for item in root.keys: Rectangle {
+                                        x: item.x * 1px * stage.scale; y: (item.y - 130) * 1px * stage.scale;
+                                        width: item.w * 1px * stage.scale; height: item.h * 1px * stage.scale;
+                                        border-radius: 4px; border-width: root.selected-id == item.id ? 2px : hit.has-hover ? 1px : 0px;
+                                        border-color: Theme.accent;
+                                        background: root.selected-id == item.id ? Theme.accent.with-alpha(0.23) : hit.has-hover ? Theme.accent.with-alpha(0.12) : transparent;
+                                        hit := TouchArea { clicked => {root.select-key(item.id);} }
+                                        accessible-role: button; accessible-label: item.name; accessible-action-default => {root.select-key(item.id);}
+                                    }
+                                    Path { x: 539.5px * stage.scale; y: 315px * stage.scale;
+                                        width: 90px * stage.scale; height: 59px * stage.scale; viewbox-width: 90; viewbox-height: 59;
+                                        commands: "M0 59L90 0"; stroke: Theme.muted; stroke-width: 1px;
+                                    }
+                                    for item in root.keys: Rectangle {
+                                        x: (item.lx - item.lw / 2) * 1px * stage.scale; y: (item.ly - 140) * 1px * stage.scale;
+                                        width: item.lw * 1px * stage.scale; height: 20px * stage.scale;
+                                        border-radius: 4px; border-width: 1px; border-color: root.selected-id == item.id ? Theme.accent : Theme.border;
+                                        background: root.selected-id == item.id ? Theme.accent : Theme.raised;
+                                        Text { text: item.label == "" ? (item.binding == "" ? "—" : item.binding) : item.label;
+                                            color: root.selected-id == item.id ? Theme.accent-text : Theme.text;
+                                            font-size: clamp(11px * stage.scale, 9px, 14px); horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                        }
+                                        TouchArea { clicked => {root.select-key(item.id);} }
+                                        accessible-role: button; accessible-label: item.name + ": " + item.label; accessible-action-default => {root.select-key(item.id);}
+                                    }
+                                }
+                            }
+                            Caption { height: 24px; text: "G1–G22   ·   M1–MR   ·   Joystick & Daumentasten"; horizontal-alignment: center; }
+                        }
+                    }
+                    Card {
+                        width: 322px;
+                        VerticalLayout { padding: 22px; spacing: 14px;
+                            HorizontalLayout { height: 46px; spacing: 12px;
+                                Rectangle { width: 48px; border-radius: 9px; background: Theme.accent.with-alpha(0.13);
+                                    Text { text: root.selected-id; font-size: 16px; font-weight: 600; color: Theme.accent; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                VerticalLayout { alignment: center; spacing: 2px;
+                                    Text { text: root.selected-name; color: Theme.text; font-size: 18px; font-weight: 600; }
+                                    Caption { text: "Belegung bearbeiten"; }
+                                }
+                            }
+                            Divider { }
+                            Caption { text: "NAME DER AKTION"; height: 16px; }
+                            LineEdit { height: 40px; text <=> root.action-name; placeholder-text: "z. B. Inventar öffnen"; edited => {root.edit-label(self.text);} }
+                            Caption { text: "TASTE ODER TASTENKOMBINATION"; height: 16px; }
+                            LineEdit { height: 40px; text <=> root.binding; placeholder-text: "z. B. ctrl+i"; edited => {root.edit-binding(self.text);} }
+                            Caption { text: root.valid-binding ? "Einzeltaste oder Kombination, z. B. ctrl+2." : "Diese Tastenkombination ist noch nicht gültig."; wrap: word-wrap; height: 36px; color: root.valid-binding ? Theme.muted : Theme.accent; }
+                            CheckBox { text: "Beim Halten wiederholen"; checked <=> root.repeat; toggled => {root.edit-repeat(self.checked);} }
+                            Divider { }
+                            Caption { text: "BELEGUNGSSATZ"; height: 16px; }
+                            Text { text: "M" + (root.mode + 1) + "  ·  " + root.profile-name; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+                            Rectangle { vertical-stretch: 1; min-height: 8px; }
+                            Action { text: "Entwurf speichern"; primary: true; enabled: root.valid-binding; clicked => {root.save-draft();} }
+                            HorizontalLayout { spacing: 8px;
+                                Action { text: "Zurücksetzen"; clicked => {root.reset-draft();} }
+                                Action { text: "Taste leeren"; clicked => {root.clear-binding();} }
+                            }
+                        }
+                    }
+                }
+                if root.page == 1: Card {
+                    VerticalLayout { padding: 28px; spacing: 20px;
+                        Text { text: "Deine Belegungssätze"; font-size: 20px; font-weight: 600; color: Theme.text; }
+                        Caption { text: "Aus Deiner vorhandenen Konfiguration übernommen."; }
+                        HorizontalLayout { spacing: 18px;
+                            for n in 3: Rectangle { height: 180px; background: root.mode == n ? Theme.accent.with-alpha(0.08) : Theme.canvas; border-radius: 10px; border-width: 1px; border-color: root.mode == n ? Theme.accent : Theme.border;
+                                VerticalLayout { padding: 22px; spacing: 12px;
+                                    Text { text: "M" + (n + 1); color: Theme.accent; font-size: 30px; font-weight: 600; }
+                                    Caption { text: "Belegungssatz " + (n + 1); }
+                                    Action { text: "Belegungen bearbeiten"; clicked => {root.select-mode(n);root.page = 0;} }
+                                }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        Caption { text: "Entwürfe werden separat gespeichert. Deine aktiven Profile bleiben erhalten."; }
+                        Action { text: "Vorhandene Belegungen neu laden"; width: 285px; clicked => {root.reload();} }
+                    }
+                }
+                if root.page == 2: Card {
+                    HorizontalLayout { padding: 28px; spacing: 34px;
+                        VerticalLayout { width: 260px; spacing: 10px;
+                            Caption { text: "DISPLAY-APPLET"; height: 20px; }
+                            for name[index] in ["Statusanzeige", "Uhr & Datum", "Systemauslastung", "Countdown", "Stoppuhr", "Medienanzeige", "Temperaturen"]:
+                                Action { height: 44px; text: name; selected: root.applet == index; clicked => {root.choose-applet(index);} }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                        VerticalLayout { spacing: 20px;
+                            Heading { text: "Live-Vorschau"; height: 34px; }
+                            Caption { text: "160 × 43 Pixel · so erscheint das Applet auf der G13"; }
+                            Rectangle { height: 210px; border-radius: 12px; background: #0c1510;
+                                Image { x: 24px; y: 24px; width: parent.width - 48px; height: parent.height - 48px; source: root.lcd-image; image-fit: contain; image-rendering: pixelated; }
+                            }
+                            Text { text: root.applet-detail; font-size: 15px; color: Theme.text; wrap: word-wrap; }
+                            if root.applet == 3 || root.applet == 4: HorizontalLayout { spacing: 10px;
+                                Action { text: "Start / Pause"; primary: true; clicked => {root.timer-action(0);} }
+                                Action { text: "Zurücksetzen"; clicked => {root.timer-action(1);} }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                            Caption { text: "In dieser Variante wird die Anzeige als Vorschau gerendert."; wrap: word-wrap; }
+                        }
+                    }
+                }
+                if root.page == 3: Card {
+                    HorizontalLayout { padding: 26px; spacing: 38px;
+                        Image { source: root.device-image; image-fit: contain; horizontal-stretch: 1; }
+                        VerticalLayout { width: 340px; spacing: 20px;
+                            Heading { text: "Beleuchtung"; height: 34px; }
+                            Caption { text: "FARBE"; height: 18px; }
+                            HorizontalLayout { height: 44px; spacing: 14px;
+                                Rectangle { width: 44px; border-radius: 9px; background: root.backlight; border-width: 1px; border-color: Theme.border; }
+                                LineEdit { text <=> root.color-hex; accepted => {root.change-color(self.text,root.brightness);} }
+                            }
+                            HorizontalLayout { height: 36px; spacing: 8px;
+                                for c[index] in [#ffffff, #00aaff, #00d6ac, #64d936, #ffbf00, #ff5252, #b774ff]: Rectangle {
+                                    background: c; border-radius: 8px;
+                                    TouchArea { clicked => {root.change-color(["#FFFFFF", "#00AAFF", "#00D6AC", "#64D936", "#FFBF00", "#FF5252", "#B774FF"][index],root.brightness);} }
+                                }
+                            }
+                            Divider { }
+                            HorizontalLayout { height: 24px; Caption { text: "HELLIGKEIT"; } Text { text: round(root.brightness) + " %"; color: Theme.text; horizontal-alignment: right; } }
+                            Slider { minimum: 0; maximum: 100; value <=> root.brightness; changed => {root.change-color(root.color-hex,self.value);} }
+                            Caption { text: "Die Vorschau zeigt die gemeinsame Beleuchtung von Tasten und Gerät."; wrap: word-wrap; }
+                            Rectangle { vertical-stretch: 1; }
+                            Action { text: "Farbe in der Vorschau anwenden"; primary: true; clicked => {root.change-color(root.color-hex,root.brightness);} }
+                        }
+                    }
+                }
+                if root.page == 4: Card {
+                    VerticalLayout { padding: 30px; spacing: 22px;
+                        Heading { text: "Darstellung"; height: 32px; }
+                        Text { text: "Windows-Systemfarben"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                        Caption { text: "Dunkelmodus, Textfarben und Akzentfarbe werden aus Windows übernommen."; }
+                        Divider { }
+                        Text { text: "Slint-Variante zur Beurteilung"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                        Text { text: "Diese Oberfläche lädt Deine vorhandenen Profile. Tastenbelegungen, Farben und Applets lassen sich hier ausprobieren. Gespeicherte Belegungen landen als eigene Entwürfe im Ordner slint-ui/drafts."; color: Theme.muted; wrap: word-wrap; }
+                        Text { text: "Die bisherige Anwendung bleibt für die Geräteansteuerung verfügbar. Diese Vorschau sendet keine Tastaturbefehle."; color: Theme.muted; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                        Caption { text: "G13 Control  ·  Slint 1.18  ·  Rust"; }
+                    }
+                }
+            }
+        }
+        Divider { }
+        HorizontalLayout { height: 34px; padding-left: 26px; padding-right: 26px; spacing: 14px;
+            Caption { text: root.dirty ? "●  Ungespeicherter Entwurf" : root.status; overflow: elide; }
+            Rectangle { horizontal-stretch: 1; }
+            Caption { text: "Vorschau  ·  Windows-Systemfarben"; }
+        }
+    }
+}

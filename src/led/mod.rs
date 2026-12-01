@@ -30,6 +30,7 @@ impl Color {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BacklightConfig {
     pub default_color: Color,
+    pub per_profile: bool,
     pub brightness: f32,
     pub mkey_indicator: bool,
     pub slot_colors: [Option<Color>; 3],
@@ -39,6 +40,7 @@ impl Default for BacklightConfig {
     fn default() -> Self {
         Self {
             default_color: Color(0xFF, 0xFF, 0xFF),
+            per_profile: false,
             brightness: 1.0,
             mkey_indicator: true,
             slot_colors: [None, None, None],
@@ -71,6 +73,7 @@ fn slot_index(m: MKey) -> Option<usize> {
 /// active/dry-run mode even though MR itself has no dedicated slot indicator.
 pub fn resolve(active: MKey, dry_run: bool, cfg: &BacklightConfig) -> LedState {
     let base = slot_index(active)
+        .filter(|_| cfg.per_profile)
         .and_then(|i| cfg.slot_colors[i])
         .unwrap_or(cfg.default_color);
     let scale = cfg.brightness.clamp(0.0, 1.0);
@@ -92,7 +95,9 @@ pub fn resolve(active: MKey, dry_run: bool, cfg: &BacklightConfig) -> LedState {
 
 /// 5-byte SET_REPORT payload for the keypad backlight color (wValue 0x0307).
 pub fn color_packet(rgb: (u8, u8, u8)) -> [u8; 5] {
-    [0x05, rgb.0, rgb.1, rgb.2, 0x00]
+    // Raw WinUSB/libusb must include the RGB report ID itself. Linux's HID
+    // layer rewrites byte 0 to reportnum=7; it must not be copied as M-key ID 5.
+    [0x07, rgb.0, rgb.1, rgb.2, 0x00]
 }
 
 /// 5-byte SET_REPORT payload for the M-key indicator LEDs (wValue 0x0305).
@@ -103,9 +108,16 @@ pub fn mkey_packet(mask: u8) -> [u8; 5] {
 /// Poll the active profile + backlight config every ~150 ms and publish the
 /// resolved LedState into the shared cell the USB reader consumes. Every change
 /// source (device M-key, GUI edit, hot-reload) reconciles through this one loop.
-pub fn spawn_poller(config: Arc<RwLock<ProfileSet>>, dry_run: Arc<AtomicBool>, desired: Arc<Mutex<LedState>>) {
+pub fn spawn_poller(
+    config: Arc<RwLock<ProfileSet>>,
+    dry_run: Arc<AtomicBool>,
+    desired: Arc<Mutex<LedState>>,
+) {
     thread::spawn(move || loop {
-        let state = config.read().unwrap().desired_led_state(dry_run.load(Ordering::Relaxed));
+        let state = config
+            .read()
+            .unwrap()
+            .desired_led_state(dry_run.load(Ordering::Relaxed));
         *desired.lock().unwrap() = state;
         thread::sleep(Duration::from_millis(150));
     });
@@ -120,8 +132,8 @@ mod tests {
         assert_eq!(Color::from_hex("#FF3010"), Some(Color(0xFF, 0x30, 0x10)));
         assert_eq!(Color::from_hex("ff3010"), Some(Color(0xFF, 0x30, 0x10))); // no '#', lowercase
         assert_eq!(Color(0xFF, 0x30, 0x10).to_hex(), "#FF3010");
-        assert_eq!(Color::from_hex("white"), None);   // malformed -> None
-        assert_eq!(Color::from_hex("#FFF"), None);    // wrong length -> None
+        assert_eq!(Color::from_hex("white"), None); // malformed -> None
+        assert_eq!(Color::from_hex("#FFF"), None); // wrong length -> None
     }
 
     #[test]
@@ -134,6 +146,7 @@ mod tests {
     fn cfg() -> BacklightConfig {
         BacklightConfig {
             default_color: Color(200, 200, 200),
+            per_profile: true,
             brightness: 1.0,
             mkey_indicator: true,
             slot_colors: [Some(Color(255, 0, 0)), None, Some(Color(0, 0, 255))],
@@ -145,6 +158,16 @@ mod tests {
         let s = resolve(MKey::M1, false, &cfg());
         assert_eq!(s.rgb, (255, 0, 0));
         assert_eq!(s.mkeys, 1);
+    }
+
+    #[test]
+    fn disabling_profile_colors_keeps_them_for_reactivation() {
+        let mut c = cfg();
+        c.per_profile = false;
+        assert_eq!(resolve(MKey::M1, false, &c).rgb, (200, 200, 200));
+        assert_eq!(c.slot_colors[0], Some(Color(255, 0, 0)));
+        c.per_profile = true;
+        assert_eq!(resolve(MKey::M1, false, &c).rgb, (255, 0, 0));
     }
 
     #[test]
@@ -187,7 +210,7 @@ mod tests {
     fn resolve_mr_lights_in_dry_run_when_indicator_on() {
         let cfg = cfg(); // existing helper: mkey_indicator = true
         assert_eq!(resolve(MKey::M1, true, &cfg).mkeys, 1 | 8); // M1 + MR
-        assert_eq!(resolve(MKey::M1, false, &cfg).mkeys, 1);    // active only
+        assert_eq!(resolve(MKey::M1, false, &cfg).mkeys, 1); // active only
     }
 
     #[test]
@@ -208,7 +231,10 @@ mod tests {
 
     #[test]
     fn packets_have_expected_layout() {
-        assert_eq!(color_packet((0x11, 0x22, 0x33)), [0x05, 0x11, 0x22, 0x33, 0x00]);
+        assert_eq!(
+            color_packet((0x11, 0x22, 0x33)),
+            [0x07, 0x11, 0x22, 0x33, 0x00]
+        );
         assert_eq!(mkey_packet(0b0000_0100), [0x05, 0x04, 0x00, 0x00, 0x00]);
     }
 }

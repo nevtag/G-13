@@ -50,6 +50,7 @@ impl DeviceState {
             }
             G13Event::MKeyDown(m) => { self.mkeys.insert(*m); }
             G13Event::MKeyUp(m) => { self.mkeys.remove(m); }
+            G13Event::DisplayNext | G13Event::DisplayButton(_) => {}
         }
     }
 }

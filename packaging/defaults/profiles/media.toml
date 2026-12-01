@@ -1,0 +1,19 @@
+# Media profile — playback / navigation. No joystick section (stick inert).
+
+[meta]
+name = "Media"
+source = "github"
+
+[keys]
+G1 = "space"
+G2 = "left"
+G3 = "right"
+G4 = "up"
+G5 = "down"
+
+[labels]
+G1 = "Play/Pause"
+G2 = "Previous"
+G3 = "Next"
+G4 = "Volume Up"
+G5 = "Volume Down"

@@ -1,0 +1,9 @@
+/packaging/build-deb.sh text eol=lf
+/packaging/linux/postinst text eol=lf
+/packaging/linux/postrm text eol=lf
+/packaging/linux/*.desktop text eol=lf
+/packaging/linux/*.rules text eol=lf
+/packaging/linux/*.conf text eol=lf
+/packaging/linux/*.in text eol=lf
+/packaging/arch/PKGBUILD text eol=lf
+/packaging/arch/*.install text eol=lf

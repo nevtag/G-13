@@ -1,0 +1,27 @@
+G13 Control - Windows 0.4.3 / Linux 0.4.1, 01.12.2026
+
+Primaeres Projektverzeichnis: \\NAS\filestore\Projekte\G-13
+Weitere Projektarbeiten erfolgen in diesem NAS-Verzeichnis.
+
+Windows-Installation: dist/Setup.exe
+Linux Debian/Ubuntu amd64: dist/g13-control_0.4.1-1_amd64.deb
+Arch Linux x86_64: dist/g13-control-0.4.1-1-x86_64.pkg.tar.zst
+Fertige Programme: dist/windows/g13-driver.exe und dist/linux/g13-driver
+
+Quellcode beider Plattformen: src/ und Cargo.toml
+Windows-Build: packaging/build-setup.cmd
+Linux-Build: sh packaging/build-deb.sh
+Arch-Build: makepkg -s in packaging/arch (docs/arch-linux.md)
+Linux-Installation und Profiluebernahme: docs/linux.md
+Windows-Installation: docs/windows-setup.md
+
+Persoenliche Belegungen: config.toml und profiles/
+Diese Dateien werden mit dem Projekt gesichert; Installationspakete enthalten
+weiterhin nur saubere Standardprofile und ueberschreiben keine vorhandenen Daten.
+
+Das NAS-Projekt enthaelt den aktuellen Quellcode, Git-Repository, Assets,
+Anleitungen, Build-Skripte, Slint-Vorschau, aktuelle Pakete und Profilsicherungen.
+Compiler und SDKs bleiben in ihren jeweiligen Installationsverzeichnissen.
+
+Beide Plattformen wurden erfolgreich kompiliert. Linux-Paketstruktur, Dateirechte
+und ELF-Architektur wurden geprueft. Windows 0.4.3 ist lokal installiert. Den Funktionstest uebernimmt der Benutzer.

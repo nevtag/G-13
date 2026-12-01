@@ -12,10 +12,11 @@ use crate::{dispatcher, injector, usb};
 /// Reload the ProfileSet from disk and swap it under the write lock, preserving the
 /// active M-key when its slot still resolves.
 pub fn reload_now(config: &Arc<RwLock<ProfileSet>>, config_path: &Path) -> Result<()> {
-    let active = config.read().unwrap().active();
+    let mut set = config.write().unwrap();
     let mut new = ProfileSet::load(config_path)?;
-    new.set_active(active); // no-op if that slot is now empty; stays on M1
-    *config.write().unwrap() = new;
+    new.set_active(set.active());
+    new.games.restore(&set.games);
+    *set = new;
     Ok(())
 }
 
@@ -29,13 +30,14 @@ pub fn load_config_and_watch(path: PathBuf) -> Result<Arc<RwLock<ProfileSet>>> {
         let path = path.clone();
         thread::spawn(move || watch_config(config, path, dir));
     }
+    crate::games::watch(config.clone());
     Ok(config)
 }
 
 /// The console driver: own a USB supervisor that reconnects on disconnect, consume
 /// events, inject, release held keys on exit.
 pub fn run_headless(config: Arc<RwLock<ProfileSet>>) -> Result<()> {
-    let injector = Box::new(injector::windows::WindowsInjector::new());
+    let injector = injector::platform_injector();
     let mut dispatcher = dispatcher::Dispatcher::new(config.clone(), injector);
 
     // Supervisor: owns tx and keeps it alive across reconnects, so the dispatch
@@ -48,14 +50,19 @@ pub fn run_headless(config: Arc<RwLock<ProfileSet>>) -> Result<()> {
     crate::led::spawn_poller(config.clone(), dry_run.clone(), desired.clone());
     let lcd_frame = Arc::new(Mutex::new(crate::lcd::Framebuffer::new().pack()));
     let tracker = Arc::new(Mutex::new(crate::lcd::ActivityTracker::new()));
-    crate::lcd::spawn_poller(config.clone(), dry_run.clone(), tracker.clone(), lcd_frame.clone());
+    crate::lcd::spawn_poller(config.clone(), dry_run.clone(), tracker.clone(), lcd_frame.clone(),
+        Arc::new(Mutex::new(crate::lcd::applets::Live::default())));
+    let connected = Arc::new(AtomicBool::new(false));
+    let connected_sup = connected.clone();
     let desired_sup = desired.clone();
     let lcd_sup = lcd_frame.clone();
     thread::spawn(move || loop {
         match usb::UsbReader::open() {
             Ok(reader) => {
+                connected_sup.store(true, Ordering::Release);
                 log::info!("G13 connected");
                 let _ = reader.run(tx.clone(), desired_sup.clone(), lcd_sup.clone());
+                connected_sup.store(false, Ordering::Release);
                 log::warn!("G13 disconnected — retrying");
             }
             Err(e) => log::warn!("G13 open failed: {e:#}"),
@@ -70,10 +77,10 @@ pub fn run_headless(config: Arc<RwLock<ProfileSet>>) -> Result<()> {
         match rx.recv_timeout(Duration::from_millis(15)) {
             Ok(event) => {
                 tracker.lock().unwrap().on_event(&event, &config);
-                if let G13Event::MKeyDown(crate::protocol::MKey::MR) = event {
+                if dispatcher.toggles_active(event) {
                     dry_run.store(!dry_run.load(Ordering::Relaxed), Ordering::Relaxed);
                 }
-                let active = !dry_run.load(Ordering::Relaxed);
+                let active = !dry_run.load(Ordering::Relaxed) && connected.load(Ordering::Acquire);
                 if was_active && !active {
                     dispatcher.release_held();
                 }
@@ -86,7 +93,7 @@ pub fn run_headless(config: Arc<RwLock<ProfileSet>>) -> Result<()> {
                 dispatcher.tick(Instant::now());
             }
             Err(RecvTimeoutError::Timeout) => {
-                let active = !dry_run.load(Ordering::Relaxed);
+                let active = !dry_run.load(Ordering::Relaxed) && connected.load(Ordering::Acquire);
                 if was_active && !active {
                     dispatcher.release_held();
                 }
@@ -148,13 +155,10 @@ fn watch_config(config: Arc<RwLock<ProfileSet>>, config_path: PathBuf, profiles_
 
     let mut watched_dir = profiles_dir;
     for result in rx {
-        if result.is_ok() {
-            let active = config.read().unwrap().active();
-            match ProfileSet::load(&config_path) {
-                Ok(mut new) => {
-                    new.set_active(active);
-                    let new_dir = new.profiles_dir().to_path_buf();
-                    *config.write().unwrap() = new;
+        if result.is_ok_and(|event| !matches!(event.kind, notify::EventKind::Access(_))) {
+            match reload_now(&config, &config_path) {
+                Ok(()) => {
+                    let new_dir = config.read().unwrap().profiles_dir().to_path_buf();
                     if new_dir != watched_dir {
                         let _ = watcher.unwatch(&watched_dir);
                         let _ = watcher.watch(&new_dir, RecursiveMode::Recursive);

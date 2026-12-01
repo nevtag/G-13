@@ -1,0 +1,51 @@
+{
+  "copied_on": "2026-11-04",
+  "unchanged": true,
+  "files": [
+    {
+      "file": "home_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/home_off.png",
+      "sha256": "e7fdfa2cf75f0590f6b7fb2d32d7dfc9994c43bcd7dbcff1b4effb8948773fdc"
+    },
+    {
+      "file": "input_tracker_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/input_tracker_off.png",
+      "sha256": "ce3763f2093f4df2e9184d872da89608d2720a57c67cfe9e70d6a1994bdc4051"
+    },
+    {
+      "file": "profiletogo_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/profiletogo_off.png",
+      "sha256": "4df90e5d425ed847b8b2bd29b43b5d383bc8069c837a91cbb64dc6921c6724c3"
+    },
+    {
+      "file": "gkey_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/gkey_off.png",
+      "sha256": "5094906550ea53f19fbc3124b323eeb257f34af9366c4951389a7f78ab327efe"
+    },
+    {
+      "file": "folder_normal.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/folder_normal.png",
+      "sha256": "cd1277261ab4c20bafd7c94d353d56574405fb1daff4e2f474b464126e3243a5"
+    },
+    {
+      "file": "lcd_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/lcd_off.png",
+      "sha256": "08f5bcc8021dcdf55c3c531fa1fa82c20dca07173b5ab4f833d904f1506f3f69"
+    },
+    {
+      "file": "backlight_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/backlight_off.png",
+      "sha256": "742b8e2c9ac38e92dde4ae070b2d91384665c97bf1a56b34ec73011bbb000098"
+    },
+    {
+      "file": "btn_settings_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/btn_settings_off.png",
+      "sha256": "241e45049571421d5e951b0d4d731d8eb47ecaf66be19752bbe9a72a3e3f427a"
+    },
+    {
+      "file": "btn_help_off.png",
+      "source": "C:/Program Files/Logitech Gaming Software/Resources/Images/btn_help_off.png",
+      "sha256": "c46556d1d5adb7558e69ccdd11abb0455ba5e9f2ad918149d8a20d91d04e517b"
+    }
+  ]
+}

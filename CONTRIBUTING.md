@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in g13-driver! It's a small, Windows-only Rust project.
+Thanks for your interest in g13-driver! It's a Rust project for Windows and Linux.
 
 ## Build & test
 
@@ -17,12 +17,9 @@ cargo run             # runs the GUI; --headless for the console driver
 
 ## How we work
 
-Features go through a light spec → plan → build flow, tracked as design docs and milestones:
-
-- Designs: `docs/superpowers/specs/`
-- Plans: `docs/superpowers/plans/`
-- Milestones (one file per unit of work): `milestones/`
-- Agent/dev guidance and the non-obvious toolchain notes: `CLAUDE.md`
+Developer guidance is in `AGENTS.md`. Build and installation details are in
+[README.md](README.md), [Windows Setup](docs/windows-setup.md),
+[Linux](docs/linux.md) and [Arch Linux](docs/arch-linux.md).
 
 Pure-logic modules are built test-first (TDD); the USB and `SendInput` layers are the documented
 manual-verify exception. Keep one focused commit per logical change with an imperative subject.
@@ -30,7 +27,7 @@ manual-verify exception. Keep one focused commit per logical change with an impe
 ## Pull requests
 
 - Run `cargo test` and `cargo build --release` before opening a PR.
-- Describe what and why; link the milestone/design if relevant.
+- Describe the behavior changed and the validation performed.
 - CI must be green.
 
 ## License

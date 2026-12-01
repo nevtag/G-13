@@ -1,0 +1,109 @@
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <color> canvas: #181818;
+    in-out property <color> surface: #222222;
+    in-out property <color> raised: #303030;
+    in-out property <color> text: #f4f4f4;
+    in-out property <color> muted: #aaaaaa;
+    in-out property <color> border: #3b3b3b;
+    in-out property <color> accent: #00aaff;
+    in-out property <color> accent-text: #000000;
+}
+
+export component Icon inherits Path {
+    in property <string> shape;
+    in property <color> tint: Theme.text;
+    width: 22px; height: 22px;
+    viewbox-width: 24; viewbox-height: 24;
+    commands: root.shape;
+    stroke: root.tint; stroke-width: 1.6px; fill: transparent;
+}
+
+export component Caption inherits Text {
+    color: Theme.muted; font-size: 12px;
+    vertical-alignment: center;
+}
+
+export component Heading inherits Text {
+    color: Theme.text; font-size: 22px; font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component Divider inherits Rectangle {
+    height: 1px; background: Theme.border;
+}
+
+export component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-height: 36px; preferred-height: 40px;
+    border-radius: 7px;
+    background: !root.enabled ? Theme.surface : root.primary ? Theme.accent : pointer.has-hover ? Theme.raised : root.selected ? Theme.accent.with-alpha(0.14) : Theme.surface;
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    opacity: root.enabled ? 1 : 0.45;
+    animate background { duration: 120ms; }
+    Text {
+        text: root.text; color: root.primary ? Theme.accent-text : root.selected ? Theme.accent : Theme.text;
+        font-size: 13px; font-weight: root.primary || root.selected ? 600 : 400;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    pointer := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == "\n") { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+}
+
+export component NavButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked();
+    width: 88px;
+    border-radius: 8px;
+    background: root.selected || pointer.has-hover ? Theme.raised : transparent;
+    animate background { duration: 130ms; }
+    Image {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: 64px; height: 64px; source: root.icon; image-fit: contain;
+    }
+    Tooltip {
+        Rectangle {
+            background: Theme.raised; border-radius: 5px; border-width: 1px; border-color: Theme.border;
+            HorizontalLayout { padding: 9px;
+                Text { text: root.text; color: Theme.text; font-size: 13px; }
+            }
+        }
+    }
+    if root.selected: Rectangle { x: 16px; y: parent.height - 3px; width: parent.width - 32px; height: 3px; background: Theme.accent; border-radius: 2px; }
+    pointer := TouchArea { clicked => { root.clicked(); } }
+    accessible-role: button; accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    FocusScope {
+        key-pressed(event) => { if event.text == " " || event.text == "\n" { root.clicked(); return accept; } return reject; }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    @children
+}
+
+export struct KeyItem {
+    id: string, name: string, label: string, binding: string,
+    x: float, y: float, w: float, h: float,
+    lx: float, ly: float, lw: float,
+}

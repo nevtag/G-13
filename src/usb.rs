@@ -26,7 +26,10 @@ pub struct UsbReader {
 impl UsbReader {
     pub fn open() -> Result<Self> {
         let handle = rusb::open_device_with_vid_pid(G13_VID, G13_PID)
-            .context("G13 not found — plug it in and run Zadig to install WinUSB (see docs/zadig-setup.md)")?;
+            .context("G13 nicht verfügbar. USB-Verbindung und Geräte-Zugriffsrechte prüfen.")?;
+        #[cfg(target_os = "linux")]
+        handle.set_auto_detach_kernel_driver(true)
+            .context("Der Linux-HID-Treiber konnte nicht automatisch freigegeben werden")?;
         handle.claim_interface(0)
             .context("failed to claim USB interface 0 — is another driver already attached?")?;
         Ok(Self { handle })

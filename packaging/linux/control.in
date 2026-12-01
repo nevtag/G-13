@@ -1,0 +1,14 @@
+Package: g13-control
+Version: @VERSION@-1
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: G13 Control Local Build <g13-control@localhost>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.31), libx11-6, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libegl1, libgl1, udev, kmod, xdg-utils
+Recommends: xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde, playerctl
+Description: Logitech G13 configuration, keyboard output and LCD applets
+ Desktop application for G13 key bindings, simultaneous held keys, macros,
+ double-click actions, profiles, RGB lighting and native LCD applets.
+ Uses libusb and uinput. Supports X11 and Wayland desktop sessions.
+ Personal profiles are stored in the user's XDG data directory.

@@ -1,0 +1,77 @@
+[actions.G4.action]
+kind = "key"
+keys = "w"
+
+[actions.G4.double_click]
+window_ms = 250
+
+[actions.G4.double_click.action]
+kind = "key"
+keys = "lshift+w"
+
+[meta]
+name = "PUBG"
+
+[keys]
+G19 = "v"
+G10 = "a"
+G12 = "d"
+G9 = "tab"
+G17 = "q"
+G7 = "2"
+G5 = "r"
+G11 = "s"
+G22 = "m"
+G1 = "esc"
+G18 = "c"
+G4 = "w"
+G16 = "g"
+G13 = "1"
+Btn1 = "l"
+G20 = "ctrl"
+G2 = "ctrl+2"
+G6 = "2"
+Btn2 = "z"
+G3 = "q"
+G14 = "3"
+G15 = "shift"
+Stick = "8"
+G8 = "ctrl+3"
+
+[joystick]
+up = "left"
+down = "f"
+left = "u"
+right = "h"
+
+[joystick.labels]
+up = "springen"
+down = "F"
+left = "LINKS"
+right = "rechts"
+
+[labels]
+G1 = "ESC"
+G20 = "STRG"
+G6 = "2"
+G10 = "A"
+G13 = "1"
+Btn1 = "L"
+G9 = "TABULATOR"
+G17 = "X"
+G18 = "C"
+G3 = "Q"
+G4 = "W"
+Stick = "8"
+G14 = "3"
+G2 = "STRG + 2"
+G12 = "D"
+G16 = "G"
+G8 = "STRG + 3"
+Btn2 = "Z"
+G5 = "R"
+G22 = "M"
+G11 = "S"
+G19 = "V"
+G15 = "LSHIFT"
+G7 = "2"

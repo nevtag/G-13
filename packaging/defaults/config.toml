@@ -1,0 +1,20 @@
+# Fresh-install defaults. Existing configurations are never replaced by Setup.
+profiles_dir = "profiles"
+m1 = "basic.toml"
+m2 = "media.toml"
+
+[app]
+start_active = false
+
+[joystick]
+deadzone = 50
+
+[backlight]
+default_color = "#00AAFF"
+per_profile = false
+brightness = 1.0
+mkey_indicator = true
+
+[lcd]
+applet = "performance"
+countdown_seconds = 300

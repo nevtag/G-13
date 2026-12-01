@@ -1,8 +1,11 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+#[path = "config/actions.rs"]
+pub mod actions;
+use crate::protocol::{G13Key, MKey};
+use actions::Binding;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use crate::protocol::{G13Key, MKey};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub(crate) struct RawMeta {
@@ -18,6 +21,10 @@ pub(crate) struct RawMeta {
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub(crate) struct RawConfig {
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub actions: HashMap<String, Binding>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub joystick_actions: HashMap<String, Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<RawMeta>,
     #[serde(default)]
@@ -58,15 +65,21 @@ struct RawAutoRepeat {
     interval_ms: u64,
 }
 
-fn default_delay_ms() -> u64 { 400 }
-fn default_interval_ms() -> u64 { 40 }
+fn default_delay_ms() -> u64 {
+    400
+}
+fn default_interval_ms() -> u64 {
+    40
+}
 
 #[derive(Debug, Deserialize)]
 struct RawManifestJoystick {
     #[serde(default = "default_global_deadzone")]
     deadzone: u16,
 }
-fn default_global_deadzone() -> u16 { 50 }
+fn default_global_deadzone() -> u16 {
+    50
+}
 
 /// Global auto-repeat timing (from the manifest `[autorepeat]`; defaults when absent).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +89,12 @@ pub struct AutoRepeat {
 }
 
 impl Default for AutoRepeat {
-    fn default() -> Self { Self { delay_ms: 400, interval_ms: 40 } }
+    fn default() -> Self {
+        Self {
+            delay_ms: 400,
+            interval_ms: 40,
+        }
+    }
 }
 
 impl AutoRepeat {
@@ -98,19 +116,36 @@ pub enum ProfileSource {
 
 impl ProfileSource {
     pub(crate) fn parse(s: &str) -> Self {
-        if s.trim().eq_ignore_ascii_case("github") { Self::Github } else { Self::User }
+        if s.trim().eq_ignore_ascii_case("github") {
+            Self::Github
+        } else {
+            Self::User
+        }
     }
     fn as_str(self) -> Option<&'static str> {
-        match self { Self::Github => Some("github"), Self::User => None }
+        match self {
+            Self::Github => Some("github"),
+            Self::User => None,
+        }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum JoystickDir { Up, Down, Left, Right }
+pub enum JoystickDir {
+    Up,
+    Down,
+    Left,
+    Right,
+}
 
 impl JoystickDir {
     pub fn as_str(&self) -> &'static str {
-        match self { Self::Up => "up", Self::Down => "down", Self::Left => "left", Self::Right => "right" }
+        match self {
+            Self::Up => "up",
+            Self::Down => "down",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
     }
 }
 
@@ -134,6 +169,9 @@ pub struct JoystickConfig {
 
 #[derive(Debug, Clone)]
 pub struct Profile {
+    revision: u64,
+    actions: HashMap<G13Key, Binding>,
+    joystick_actions: HashMap<JoystickDir, Binding>,
     key_bindings: HashMap<G13Key, String>,
     joystick: Option<JoystickConfig>,
     repeat: HashMap<G13Key, bool>,
@@ -146,7 +184,15 @@ pub struct Profile {
     origin: Option<String>,
 }
 
+fn next_profile_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Profile {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
     pub fn load(path: &PathBuf) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config: {}", path.display()))?;
@@ -156,10 +202,27 @@ impl Profile {
     }
 
     pub(crate) fn from_raw(raw: RawConfig) -> Result<Self> {
+        let mut actions = HashMap::new();
+        for (name, binding) in raw.actions {
+            let key = parse_g13_key(&name)
+                .with_context(|| format!("unknown G13 key in [actions]: {name}"))?;
+            binding
+                .validate()
+                .with_context(|| format!("{name}: invalid action"))?;
+            actions.insert(key, binding);
+        }
+        let mut joystick_actions = HashMap::new();
+        for (name, binding) in raw.joystick_actions {
+            let dir = parse_joystick_dir(&name)
+                .with_context(|| format!("unknown joystick direction: {name}"))?;
+            binding
+                .validate()
+                .with_context(|| format!("joystick {name}: invalid action"))?;
+            joystick_actions.insert(dir, binding);
+        }
         let mut key_bindings = HashMap::new();
         for (name, binding) in raw.keys {
-            let key = parse_g13_key(&name)
-                .with_context(|| format!("unknown G13 key: {}", name))?;
+            let key = parse_g13_key(&name).with_context(|| format!("unknown G13 key: {}", name))?;
             key_bindings.insert(key, binding);
         }
 
@@ -175,7 +238,9 @@ impl Profile {
             let key = parse_g13_key(&name)
                 .with_context(|| format!("unknown G13 key in [labels]: {}", name))?;
             let text = text.trim().to_string();
-            if !text.is_empty() { labels.insert(key, text); }
+            if !text.is_empty() {
+                labels.insert(key, text);
+            }
         }
 
         let mut joystick_labels = HashMap::new();
@@ -184,16 +249,20 @@ impl Profile {
             Some(rj) => {
                 if let Some(labels) = &rj.labels {
                     for (name, text) in labels {
-                        let dir = parse_joystick_dir(name)
-                            .with_context(|| format!("unknown joystick direction in [joystick.labels]: {name}"))?;
+                        let dir = parse_joystick_dir(name).with_context(|| {
+                            format!("unknown joystick direction in [joystick.labels]: {name}")
+                        })?;
                         let text = text.trim().to_string();
-                        if !text.is_empty() { joystick_labels.insert(dir, text); }
+                        if !text.is_empty() {
+                            joystick_labels.insert(dir, text);
+                        }
                     }
                 }
                 if let Some(rep) = &rj.repeat {
                     for (name, on) in rep {
-                        let dir = parse_joystick_dir(name)
-                            .with_context(|| format!("unknown joystick direction in [joystick.repeat]: {name}"))?;
+                        let dir = parse_joystick_dir(name).with_context(|| {
+                            format!("unknown joystick direction in [joystick.repeat]: {name}")
+                        })?;
                         joystick_repeat.insert(dir, *on);
                     }
                 }
@@ -204,18 +273,110 @@ impl Profile {
 
         let (meta_name, source, modified, origin) = match raw.meta {
             Some(m) => (
-                m.name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-                m.source.as_deref().map(ProfileSource::parse).unwrap_or_default(),
+                m.name
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
+                m.source
+                    .as_deref()
+                    .map(ProfileSource::parse)
+                    .unwrap_or_default(),
                 m.modified.unwrap_or(false),
-                m.origin.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+                m.origin
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
             ),
             None => (None, ProfileSource::User, false, None),
         };
 
         Ok(Self {
-            key_bindings, joystick, repeat, labels, joystick_labels, joystick_repeat,
-            meta_name, source, modified, origin,
+            revision: next_profile_revision(),
+            actions,
+            joystick_actions,
+            key_bindings,
+            joystick,
+            repeat,
+            labels,
+            joystick_labels,
+            joystick_repeat,
+            meta_name,
+            source,
+            modified,
+            origin,
         })
+    }
+
+    pub fn behavior(&self, key: G13Key) -> Binding {
+        self.actions
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| Binding::key(self.get_binding(key).unwrap_or_default()))
+    }
+    pub fn joystick_behavior(&self, dir: JoystickDir) -> Binding {
+        self.joystick_actions.get(&dir).cloned().unwrap_or_else(|| {
+            let keys = self
+                .joystick
+                .as_ref()
+                .and_then(|j| match dir {
+                    JoystickDir::Up => j.up.as_deref(),
+                    JoystickDir::Down => j.down.as_deref(),
+                    JoystickDir::Left => j.left.as_deref(),
+                    JoystickDir::Right => j.right.as_deref(),
+                })
+                .unwrap_or_default();
+            Binding::key(keys)
+        })
+    }
+    /// Store simple actions in the legacy fields and advanced actions separately.
+    pub fn set_behaviors(
+        &mut self,
+        keys: HashMap<G13Key, Binding>,
+        joy: HashMap<JoystickDir, Binding>,
+    ) -> Result<()> {
+        for b in keys.values().chain(joy.values()) {
+            b.validate()?;
+        }
+        self.revision = next_profile_revision();
+        self.key_bindings.clear();
+        self.actions.clear();
+        self.joystick_actions.clear();
+        self.repeat.clear();
+        self.joystick_repeat.clear();
+        for (key, b) in keys {
+            if let actions::BindingAction::Key { keys } = &b.action {
+                if !keys.trim().is_empty() {
+                    self.key_bindings.insert(key, keys.trim().to_string());
+                }
+            }
+            if b.double_click.is_some() || matches!(b.action, actions::BindingAction::Macro { .. })
+            {
+                self.actions.insert(key, b);
+            }
+        }
+        let mut j = JoystickConfig {
+            up: None,
+            down: None,
+            left: None,
+            right: None,
+        };
+        for (dir, b) in joy {
+            if let actions::BindingAction::Key { keys } = &b.action {
+                let slot = match dir {
+                    JoystickDir::Up => &mut j.up,
+                    JoystickDir::Down => &mut j.down,
+                    JoystickDir::Left => &mut j.left,
+                    JoystickDir::Right => &mut j.right,
+                };
+                if !keys.trim().is_empty() {
+                    *slot = Some(keys.trim().to_string());
+                }
+            }
+            if b.double_click.is_some() || matches!(b.action, actions::BindingAction::Macro { .. })
+            {
+                self.joystick_actions.insert(dir, b);
+            }
+        }
+        self.joystick = Some(j);
+        Ok(())
     }
 
     pub fn get_binding(&self, key: G13Key) -> Option<&str> {
@@ -227,6 +388,7 @@ impl Profile {
     }
 
     pub fn set_joystick(&mut self, joystick: Option<JoystickConfig>) {
+        self.revision = next_profile_revision();
         self.joystick = joystick;
     }
 
@@ -235,6 +397,7 @@ impl Profile {
     }
 
     pub fn set_bindings(&mut self, bindings: HashMap<G13Key, String>) {
+        self.revision = next_profile_revision();
         self.key_bindings = bindings;
     }
 
@@ -246,13 +409,25 @@ impl Profile {
         self.meta_name = name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     }
 
-    pub fn source(&self) -> ProfileSource { self.source }
-    pub fn set_source(&mut self, source: ProfileSource) { self.source = source; }
-    pub fn modified(&self) -> bool { self.modified }
-    pub fn set_modified(&mut self, modified: bool) { self.modified = modified; }
-    pub fn origin(&self) -> Option<&str> { self.origin.as_deref() }
+    pub fn source(&self) -> ProfileSource {
+        self.source
+    }
+    pub fn set_source(&mut self, source: ProfileSource) {
+        self.source = source;
+    }
+    pub fn modified(&self) -> bool {
+        self.modified
+    }
+    pub fn set_modified(&mut self, modified: bool) {
+        self.modified = modified;
+    }
+    pub fn origin(&self) -> Option<&str> {
+        self.origin.as_deref()
+    }
     pub fn set_origin(&mut self, origin: Option<String>) {
-        self.origin = origin.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        self.origin = origin
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
     }
 
     pub fn repeats(&self, key: G13Key) -> bool {
@@ -268,7 +443,8 @@ impl Profile {
     }
 
     pub fn set_labels(&mut self, labels: HashMap<G13Key, String>) {
-        self.labels = labels.into_iter()
+        self.labels = labels
+            .into_iter()
             .map(|(k, v)| (k, v.trim().to_string()))
             .filter(|(_, v)| !v.is_empty())
             .collect();
@@ -292,11 +468,22 @@ impl Profile {
     /// Serialize this profile back to TOML (keys + joystick + repeat). Comments in the
     /// original file are not preserved (the file becomes GUI-managed).
     pub fn to_toml(&self) -> Result<String> {
-        let keys: HashMap<String, String> = self.key_bindings.iter()
+        let keys: HashMap<String, String> = self
+            .key_bindings
+            .iter()
             .map(|(k, v)| (format!("{k:?}"), v.clone())) // Debug of G13Key is "G1".."G22"
             .collect();
-        let joystick = self.joystick.as_ref()
-            .filter(|j| j.up.is_some() || j.down.is_some() || j.left.is_some() || j.right.is_some())
+        let joystick = self
+            .joystick
+            .as_ref()
+            .filter(|j| {
+                j.up.is_some()
+                    || j.down.is_some()
+                    || j.left.is_some()
+                    || j.right.is_some()
+                    || !self.joystick_labels.is_empty()
+                    || !self.joystick_actions.is_empty()
+            })
             .map(|j| RawJoystick {
                 mode: None,
                 deadzone: None,
@@ -305,25 +492,41 @@ impl Profile {
                 left: j.left.clone(),
                 right: j.right.clone(),
                 labels: {
-                    let m: std::collections::HashMap<String, String> = self.joystick_labels.iter()
+                    let m: std::collections::HashMap<String, String> = self
+                        .joystick_labels
+                        .iter()
                         .filter(|(_, v)| !v.trim().is_empty())
                         .map(|(d, v)| (d.as_str().to_string(), v.clone()))
                         .collect();
-                    if m.is_empty() { None } else { Some(m) }
+                    if m.is_empty() {
+                        None
+                    } else {
+                        Some(m)
+                    }
                 },
                 repeat: {
-                    let m: std::collections::HashMap<String, bool> = self.joystick_repeat.iter()
+                    let m: std::collections::HashMap<String, bool> = self
+                        .joystick_repeat
+                        .iter()
                         .filter(|(_, &v)| v)
                         .map(|(d, _)| (d.as_str().to_string(), true))
                         .collect();
-                    if m.is_empty() { None } else { Some(m) }
+                    if m.is_empty() {
+                        None
+                    } else {
+                        Some(m)
+                    }
                 },
             });
-        let repeat: HashMap<String, bool> = self.repeat.iter()
+        let repeat: HashMap<String, bool> = self
+            .repeat
+            .iter()
             .filter(|(_, &v)| v)
             .map(|(k, _)| (format!("{k:?}"), true)) // Debug of G13Key: "G1".."Stick"
             .collect();
-        let labels: HashMap<String, String> = self.labels.iter()
+        let labels: HashMap<String, String> = self
+            .labels
+            .iter()
             .filter(|(_, v)| !v.trim().is_empty())
             .map(|(k, v)| (format!("{k:?}"), v.clone()))
             .collect();
@@ -333,12 +536,35 @@ impl Profile {
             let modified = if self.modified { Some(true) } else { None };
             let origin = self.origin.clone();
             if name.is_some() || source.is_some() || modified.is_some() || origin.is_some() {
-                Some(RawMeta { name, source, modified, origin })
+                Some(RawMeta {
+                    name,
+                    source,
+                    modified,
+                    origin,
+                })
             } else {
                 None
             }
         };
-        let raw = RawConfig { meta, keys, joystick, repeat, labels };
+        let actions = self
+            .actions
+            .iter()
+            .map(|(k, b)| (format!("{k:?}"), b.clone()))
+            .collect();
+        let joystick_actions = self
+            .joystick_actions
+            .iter()
+            .map(|(d, b)| (d.as_str().to_string(), b.clone()))
+            .collect();
+        let raw = RawConfig {
+            meta,
+            keys,
+            joystick,
+            repeat,
+            labels,
+            actions,
+            joystick_actions,
+        };
         toml::to_string(&raw).context("failed to serialize profile")
     }
 }
@@ -346,6 +572,9 @@ impl Profile {
 impl Default for Profile {
     fn default() -> Self {
         Self {
+            revision: next_profile_revision(),
+            actions: HashMap::new(),
+            joystick_actions: HashMap::new(),
             key_bindings: HashMap::new(),
             joystick: None,
             repeat: HashMap::new(),
@@ -371,6 +600,8 @@ struct RawBacklight {
     #[serde(default)]
     default_color: Option<String>,
     #[serde(default)]
+    per_profile: Option<bool>,
+    #[serde(default)]
     brightness: Option<f32>,
     #[serde(default)]
     mkey_indicator: Option<bool>,
@@ -384,6 +615,10 @@ struct RawBacklight {
 
 #[derive(Debug, Deserialize)]
 struct RawLcd {
+    #[serde(default)]
+    applet: Option<String>,
+    #[serde(default)]
+    countdown_seconds: Option<u32>,
     #[serde(default)]
     line1_left: Option<String>,
     #[serde(default)]
@@ -402,6 +637,8 @@ struct RawLcd {
 
 #[derive(Debug, Deserialize)]
 struct RawManifest {
+    #[serde(default)]
+    games: Vec<crate::games::GameLink>,
     profiles_dir: Option<String>,
     m1: Option<String>,
     m2: Option<String>,
@@ -422,6 +659,7 @@ struct RawManifest {
 /// as the shared state so both the dispatcher and the GUI see profiles + active.
 #[derive(Debug, Clone)]
 pub struct ProfileSet {
+    pub games: crate::games::GameProfiles,
     profiles_dir: PathBuf,
     m1: Option<Profile>,
     m2: Option<Profile>,
@@ -453,65 +691,105 @@ impl ProfileSet {
         let base = config_path.parent().unwrap_or_else(|| Path::new("."));
         let autorepeat = raw.autorepeat.map(AutoRepeat::from_raw).unwrap_or_default();
         let start_active = raw.app.as_ref().map(|a| a.start_active).unwrap_or(false);
-        let joystick_deadzone = raw.joystick.map(|j| j.deadzone.min(127) as u8).unwrap_or(50);
-        let backlight = raw.backlight.map(|b| {
-            use crate::led::{BacklightConfig, Color};
-            let d = BacklightConfig::default();
-            // Present-but-unparseable colors fall back to the default and warn;
-            // an absent field falls back silently.
-            let parse = |s: Option<String>| s.and_then(|v| {
-                let parsed = Color::from_hex(&v);
-                if parsed.is_none() {
-                    log::warn!("invalid [backlight] color {v:?}; using default");
+        let joystick_deadzone = raw
+            .joystick
+            .map(|j| j.deadzone.min(127) as u8)
+            .unwrap_or(50);
+        let backlight = raw
+            .backlight
+            .map(|b| {
+                use crate::led::{BacklightConfig, Color};
+                let d = BacklightConfig::default();
+                // Present-but-unparseable colors fall back to the default and warn;
+                // an absent field falls back silently.
+                let parse = |s: Option<String>| {
+                    s.and_then(|v| {
+                        let parsed = Color::from_hex(&v);
+                        if parsed.is_none() {
+                            log::warn!("invalid [backlight] color {v:?}; using default");
+                        }
+                        parsed
+                    })
+                };
+                let slot_colors = [parse(b.m1_color), parse(b.m2_color), parse(b.m3_color)];
+                BacklightConfig {
+                    default_color: parse(b.default_color).unwrap_or(d.default_color),
+                    per_profile: b
+                        .per_profile
+                        .unwrap_or_else(|| slot_colors.iter().any(Option::is_some)),
+                    brightness: b.brightness.unwrap_or(d.brightness).clamp(0.0, 1.0),
+                    mkey_indicator: b.mkey_indicator.unwrap_or(d.mkey_indicator),
+                    slot_colors,
                 }
-                parsed
-            });
-            BacklightConfig {
-                default_color: parse(b.default_color).unwrap_or(d.default_color),
-                brightness: b.brightness.unwrap_or(d.brightness).clamp(0.0, 1.0),
-                mkey_indicator: b.mkey_indicator.unwrap_or(d.mkey_indicator),
-                slot_colors: [parse(b.m1_color), parse(b.m2_color), parse(b.m3_color)],
-            }
-        }).unwrap_or_default();
-        let lcd = raw.lcd.map(|l| {
-            use crate::lcd::{LcdConfig, Line1Left, ModeDisplay, Line2Source, Line3Trigger};
-            let d = LcdConfig::default();
-            // Present-but-unparseable enum values fall back to the default and warn;
-            // an absent field falls back silently.
-            LcdConfig {
-                line1_left: l.line1_left.map(|v| {
-                    Line1Left::parse(&v).unwrap_or_else(|| {
-                        log::warn!("invalid [lcd] line1_left {v:?}; using default");
-                        d.line1_left
-                    })
-                }).unwrap_or(d.line1_left),
-                line1_clock: l.line1_clock.unwrap_or(d.line1_clock),
-                line1_mode: l.line1_mode.map(|v| {
-                    ModeDisplay::parse(&v).unwrap_or_else(|| {
-                        log::warn!("invalid [lcd] line1_mode {v:?}; using default");
-                        d.line1_mode
-                    })
-                }).unwrap_or(d.line1_mode),
-                line2_source: l.line2_source.map(|v| {
-                    Line2Source::parse(&v).unwrap_or_else(|| {
-                        log::warn!("invalid [lcd] line2_source {v:?}; using default");
-                        d.line2_source
-                    })
-                }).unwrap_or(d.line2_source),
-                line3_trigger: l.line3_trigger.map(|v| {
-                    Line3Trigger::parse(&v).unwrap_or_else(|| {
-                        log::warn!("invalid [lcd] line3_trigger {v:?}; using default");
-                        d.line3_trigger
-                    })
-                }).unwrap_or(d.line3_trigger),
-                line3_mapping: l.line3_mapping.unwrap_or(d.line3_mapping),
-                line3_label: l.line3_label.unwrap_or(d.line3_label),
-            }
-        }).unwrap_or_default();
+            })
+            .unwrap_or_default();
+        let lcd = raw
+            .lcd
+            .map(|l| {
+                use crate::lcd::{LcdConfig, Line1Left, Line2Source, Line3Trigger, ModeDisplay};
+                let d = LcdConfig::default();
+                // Present-but-unparseable enum values fall back to the default and warn;
+                // an absent field falls back silently.
+                LcdConfig {
+                    applet: l
+                        .applet
+                        .and_then(|v| {
+                            crate::lcd::applets::Applet::parse(&v).or_else(|| {
+                                log::warn!("unknown LCD applet {v:?}; using status");
+                                None
+                            })
+                        })
+                        .unwrap_or(d.applet),
+                    countdown_seconds: l
+                        .countdown_seconds
+                        .unwrap_or(d.countdown_seconds)
+                        .clamp(1, 86_400),
+                    line1_left: l
+                        .line1_left
+                        .map(|v| {
+                            Line1Left::parse(&v).unwrap_or_else(|| {
+                                log::warn!("invalid [lcd] line1_left {v:?}; using default");
+                                d.line1_left
+                            })
+                        })
+                        .unwrap_or(d.line1_left),
+                    line1_clock: l.line1_clock.unwrap_or(d.line1_clock),
+                    line1_mode: l
+                        .line1_mode
+                        .map(|v| {
+                            ModeDisplay::parse(&v).unwrap_or_else(|| {
+                                log::warn!("invalid [lcd] line1_mode {v:?}; using default");
+                                d.line1_mode
+                            })
+                        })
+                        .unwrap_or(d.line1_mode),
+                    line2_source: l
+                        .line2_source
+                        .map(|v| {
+                            Line2Source::parse(&v).unwrap_or_else(|| {
+                                log::warn!("invalid [lcd] line2_source {v:?}; using default");
+                                d.line2_source
+                            })
+                        })
+                        .unwrap_or(d.line2_source),
+                    line3_trigger: l
+                        .line3_trigger
+                        .map(|v| {
+                            Line3Trigger::parse(&v).unwrap_or_else(|| {
+                                log::warn!("invalid [lcd] line3_trigger {v:?}; using default");
+                                d.line3_trigger
+                            })
+                        })
+                        .unwrap_or(d.line3_trigger),
+                    line3_mapping: l.line3_mapping.unwrap_or(d.line3_mapping),
+                    line3_label: l.line3_label.unwrap_or(d.line3_label),
+                }
+            })
+            .unwrap_or_default();
 
         // Manifest mode when ANY of profiles_dir/m1/m2/m3 is present.
-        let is_manifest = raw.profiles_dir.is_some() || raw.m1.is_some()
-            || raw.m2.is_some() || raw.m3.is_some();
+        let is_manifest =
+            raw.profiles_dir.is_some() || raw.m1.is_some() || raw.m2.is_some() || raw.m3.is_some();
         if is_manifest {
             let dir = base.join(raw.profiles_dir.as_deref().unwrap_or("profiles"));
             // Load a slot: None on missing name OR load failure. Keep the name even
@@ -520,7 +798,10 @@ impl ProfileSet {
                 match name {
                     Some(n) => match Profile::load(&dir.join(n)) {
                         Ok(p) => (Some(p), Some(n.clone())),
-                        Err(e) => { log::warn!("slot profile {n} not loaded: {e:#}"); (None, Some(n.clone())) }
+                        Err(e) => {
+                            log::warn!("slot profile {n} not loaded: {e:#}");
+                            (None, Some(n.clone()))
+                        }
                     },
                     None => (None, None),
                 }
@@ -529,9 +810,14 @@ impl ProfileSet {
             let (m2, m2_name) = load_opt(&raw.m2);
             let (m3, m3_name) = load_opt(&raw.m3);
             Ok(Self {
+                games: crate::games::GameProfiles::load(&dir, raw.games),
                 profiles_dir: dir,
-                m1, m2, m3,
-                m1_name, m2_name, m3_name,
+                m1,
+                m2,
+                m3,
+                m1_name,
+                m2_name,
+                m3_name,
                 active: MKey::M1,
                 autorepeat,
                 joystick_deadzone,
@@ -543,11 +829,19 @@ impl ProfileSet {
         } else {
             // Legacy: the file itself is a single M1 profile.
             let m1 = Profile::load(&config_path.to_path_buf())?;
-            let name = config_path.file_name().and_then(|s| s.to_str()).map(String::from);
+            let name = config_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(String::from);
             Ok(Self {
+                games: crate::games::GameProfiles::load(base, raw.games),
                 profiles_dir: base.to_path_buf(),
-                m1: Some(m1), m2: None, m3: None,
-                m1_name: name, m2_name: None, m3_name: None,
+                m1: Some(m1),
+                m2: None,
+                m3: None,
+                m1_name: name,
+                m2_name: None,
+                m3_name: None,
                 active: MKey::M1,
                 autorepeat,
                 joystick_deadzone,
@@ -559,11 +853,17 @@ impl ProfileSet {
         }
     }
 
-    pub fn active(&self) -> MKey { self.active }
+    pub fn active(&self) -> MKey {
+        self.active
+    }
 
-    pub fn autorepeat(&self) -> AutoRepeat { self.autorepeat }
+    pub fn autorepeat(&self) -> AutoRepeat {
+        self.autorepeat
+    }
 
-    pub fn joystick_deadzone(&self) -> u8 { self.joystick_deadzone }
+    pub fn joystick_deadzone(&self) -> u8 {
+        self.joystick_deadzone
+    }
 
     pub fn set_joystick_deadzone(&mut self, deadzone: u8) {
         self.joystick_deadzone = deadzone.min(127);
@@ -575,6 +875,9 @@ impl ProfileSet {
     pub fn set_backlight_brightness(&mut self, b: f32) {
         self.backlight.brightness = b.clamp(0.0, 1.0);
     }
+    pub fn set_backlight_per_profile(&mut self, enabled: bool) {
+        self.backlight.per_profile = enabled;
+    }
     pub fn set_backlight_mkey_indicator(&mut self, on: bool) {
         self.backlight.mkey_indicator = on;
     }
@@ -584,9 +887,20 @@ impl ProfileSet {
         }
     }
 
-    pub fn backlight_config(&self) -> crate::led::BacklightConfig { self.backlight }
+    pub fn backlight_config(&self) -> crate::led::BacklightConfig {
+        self.backlight
+    }
 
-    pub fn lcd_config(&self) -> crate::lcd::LcdConfig { self.lcd }
+    pub fn lcd_config(&self) -> crate::lcd::LcdConfig {
+        self.lcd
+    }
+
+    pub fn set_lcd_applet(&mut self, applet: crate::lcd::applets::Applet) {
+        self.lcd.applet = applet;
+    }
+    pub fn set_lcd_countdown_seconds(&mut self, seconds: u32) {
+        self.lcd.countdown_seconds = seconds.clamp(1, 86_400);
+    }
 
     pub fn set_lcd_line1_left(&mut self, v: crate::lcd::Line1Left) {
         self.lcd.line1_left = v;
@@ -616,12 +930,116 @@ impl ProfileSet {
         crate::led::resolve(self.active, dry_run, &self.backlight)
     }
 
-    pub fn start_active(&self) -> bool { self.start_active }
+    pub fn start_active(&self) -> bool {
+        self.start_active
+    }
+
+    /// Install all three modes together, keeping existing profile files and a
+    /// byte-for-byte manifest backup. Runtime state changes only after commit.
+    pub fn install_imported_profiles(&mut self, mut profiles: [Profile; 3]) -> Result<PathBuf> {
+        use std::io::Write;
+        use toml_edit::{value, DocumentMut};
+        let original = std::fs::read_to_string(&self.config_path)?;
+        let mut doc = original.parse::<DocumentMut>()?;
+        // Logitech has no ordinary assignments for these buttons. Keep any
+        // custom M-button actions already programmed in this application.
+        for (new, old) in profiles.iter_mut().zip([&self.m1, &self.m2, &self.m3]) {
+            if let Some(old) = old {
+                for key in [G13Key::M1, G13Key::M2, G13Key::M3, G13Key::MR] {
+                    if !new.key_bindings.contains_key(&key) {
+                        if let Some(binding) = old.key_bindings.get(&key) {
+                            new.key_bindings.insert(key, binding.clone());
+                            if let Some(label) = old.labels.get(&key) {
+                                new.labels.insert(key, label.clone());
+                            }
+                            if let Some(repeat) = old.repeat.get(&key) {
+                                new.repeat.insert(key, *repeat);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let texts: Vec<String> = profiles
+            .iter()
+            .map(Profile::to_toml)
+            .collect::<Result<_>>()?;
+        for text in &texts {
+            Profile::from_raw(toml::from_str(text)?)?;
+        }
+        if !doc.contains_key("profiles_dir")
+            && !["m1", "m2", "m3"].iter().any(|k| doc.contains_key(k))
+        {
+            doc["profiles_dir"] = value("."); // legacy single-profile configuration
+        }
+        std::fs::create_dir_all(&self.profiles_dir)?;
+        let base = self.config_path.parent().unwrap_or_else(|| Path::new("."));
+        let backups = base.join("import-backups");
+        std::fs::create_dir_all(&backups)?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let suffix = format!("{}-{stamp}", std::process::id());
+        let backup = backups.join(format!("before-logitech-{suffix}.toml"));
+        let temporary = base.join(format!(".logitech-import-{suffix}.tmp"));
+        let write_new = |path: &Path, text: &str| -> Result<()> {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?;
+            let result = file
+                .write_all(text.as_bytes())
+                .and_then(|_| file.sync_all());
+            drop(file);
+            if result.is_err() {
+                let _ = std::fs::remove_file(path);
+            }
+            result.with_context(|| format!("Speichern fehlgeschlagen: {}", path.display()))
+        };
+        write_new(&backup, &original)?;
+        let mut created = Vec::new();
+        let mut names = Vec::new();
+        let result = (|| -> Result<()> {
+            for (profile, text) in profiles.iter().zip(&texts) {
+                let filename = crate::profiles::unique_filename(
+                    &self.profiles_dir,
+                    &format!("Logitech {}", profile.meta_name().unwrap_or("Profil")),
+                );
+                let path = self.profiles_dir.join(&filename);
+                write_new(&path, text)?;
+                created.push(path);
+                names.push(filename);
+            }
+            for (slot, name) in ["m1", "m2", "m3"].iter().zip(&names) {
+                doc[*slot] = value(name.as_str());
+            }
+            write_new(&temporary, &doc.to_string())?;
+            // Same-directory replacement: readers see the old or the complete
+            // new manifest, never a mixture of imported and previous slots.
+            std::fs::rename(&temporary, &self.config_path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            for path in created {
+                let _ = std::fs::remove_file(path);
+            }
+            let _ = std::fs::remove_file(&temporary);
+            return Err(error.context("Logitech-Belegungen wurden nicht aktiviert"));
+        }
+        let [m1, m2, m3] = profiles;
+        self.m1 = Some(m1);
+        self.m2 = Some(m2);
+        self.m3 = Some(m3);
+        self.m1_name = Some(names[0].clone());
+        self.m2_name = Some(names[1].clone());
+        self.m3_name = Some(names[2].clone());
+        Ok(backup)
+    }
 
     /// Set (`Some`) or clear (`None`) an M-slot in the manifest, preserving all other
     /// keys and comments. MR is a no-op.
     pub fn persist_slot(&self, key: MKey, filename: Option<&str>) -> Result<()> {
-        use toml_edit::{DocumentMut, value as toml_value};
+        use toml_edit::{value as toml_value, DocumentMut};
         let slot = match key {
             MKey::M1 => "m1",
             MKey::M2 => "m2",
@@ -630,11 +1048,16 @@ impl ProfileSet {
         };
         let text = std::fs::read_to_string(&self.config_path)
             .with_context(|| format!("failed to read {}", self.config_path.display()))?;
-        let mut doc = text.parse::<DocumentMut>()
+        let mut doc = text
+            .parse::<DocumentMut>()
             .with_context(|| format!("failed to parse {}", self.config_path.display()))?;
         match filename {
-            Some(name) => { doc[slot] = toml_value(name); }
-            None => { doc.as_table_mut().remove(slot); }
+            Some(name) => {
+                doc[slot] = toml_value(name);
+            }
+            None => {
+                doc.as_table_mut().remove(slot);
+            }
         }
         std::fs::write(&self.config_path, doc.to_string())
             .with_context(|| format!("failed to write {}", self.config_path.display()))?;
@@ -643,10 +1066,11 @@ impl ProfileSet {
 
     /// Set `profiles_dir` in the manifest, preserving all other keys and comments.
     pub fn persist_profiles_dir(&self, dir: &Path) -> Result<()> {
-        use toml_edit::{DocumentMut, value as toml_value};
+        use toml_edit::{value as toml_value, DocumentMut};
         let text = std::fs::read_to_string(&self.config_path)
             .with_context(|| format!("failed to read {}", self.config_path.display()))?;
-        let mut doc = text.parse::<DocumentMut>()
+        let mut doc = text
+            .parse::<DocumentMut>()
             .with_context(|| format!("failed to parse {}", self.config_path.display()))?;
         doc["profiles_dir"] = toml_value(dir.display().to_string());
         std::fs::write(&self.config_path, doc.to_string())
@@ -657,13 +1081,15 @@ impl ProfileSet {
     /// Write `[joystick] deadzone` into the manifest, preserving every other key and
     /// comment (format-preserving via toml_edit). Best-effort; callers log on error.
     pub fn persist_joystick_deadzone(&self, deadzone: u8) -> Result<()> {
-        use toml_edit::{DocumentMut, Item, Table, value as toml_value};
+        use toml_edit::{value as toml_value, DocumentMut, Item, Table};
         let text = std::fs::read_to_string(&self.config_path)
             .with_context(|| format!("failed to read {}", self.config_path.display()))?;
-        let mut doc = text.parse::<DocumentMut>()
+        let mut doc = text
+            .parse::<DocumentMut>()
             .with_context(|| format!("failed to parse {}", self.config_path.display()))?;
         if !doc.as_table().contains_key("joystick") {
-            doc.as_table_mut().insert("joystick", Item::Table(Table::new()));
+            doc.as_table_mut()
+                .insert("joystick", Item::Table(Table::new()));
         }
         doc["joystick"]["deadzone"] = toml_value(deadzone.min(127) as i64);
         std::fs::write(&self.config_path, doc.to_string())
@@ -674,21 +1100,26 @@ impl ProfileSet {
     /// Write the whole `[backlight]` table into the manifest, preserving every other
     /// key and comment (format-preserving via toml_edit). Best-effort; callers log on error.
     pub fn persist_backlight(&self) -> Result<()> {
-        use toml_edit::{DocumentMut, Item, Table, value as toml_value};
+        use toml_edit::{value as toml_value, DocumentMut, Item, Table};
         let text = std::fs::read_to_string(&self.config_path)
             .with_context(|| format!("failed to read {}", self.config_path.display()))?;
-        let mut doc = text.parse::<DocumentMut>()
+        let mut doc = text
+            .parse::<DocumentMut>()
             .with_context(|| format!("failed to parse {}", self.config_path.display()))?;
         if !doc.as_table().contains_key("backlight") {
-            doc.as_table_mut().insert("backlight", Item::Table(Table::new()));
+            doc.as_table_mut()
+                .insert("backlight", Item::Table(Table::new()));
         }
         let b = &self.backlight;
         doc["backlight"]["default_color"] = toml_value(b.default_color.to_hex());
+        doc["backlight"]["per_profile"] = toml_value(b.per_profile);
         doc["backlight"]["brightness"] = toml_value(b.brightness as f64);
         doc["backlight"]["mkey_indicator"] = toml_value(b.mkey_indicator);
         for (i, key) in ["m1_color", "m2_color", "m3_color"].iter().enumerate() {
             match b.slot_colors[i] {
-                Some(c) => { doc["backlight"][*key] = toml_value(c.to_hex()); }
+                Some(c) => {
+                    doc["backlight"][*key] = toml_value(c.to_hex());
+                }
                 None => {
                     if let Some(t) = doc["backlight"].as_table_mut() {
                         t.remove(*key);
@@ -704,15 +1135,18 @@ impl ProfileSet {
     /// Write the whole `[lcd]` table into the manifest, preserving every other
     /// key and comment (format-preserving via toml_edit). Best-effort; callers log on error.
     pub fn persist_lcd(&self) -> Result<()> {
-        use toml_edit::{DocumentMut, Item, Table, value as toml_value};
+        use toml_edit::{value as toml_value, DocumentMut, Item, Table};
         let text = std::fs::read_to_string(&self.config_path)
             .with_context(|| format!("failed to read {}", self.config_path.display()))?;
-        let mut doc = text.parse::<DocumentMut>()
+        let mut doc = text
+            .parse::<DocumentMut>()
             .with_context(|| format!("failed to parse {}", self.config_path.display()))?;
         if !doc.as_table().contains_key("lcd") {
             doc.as_table_mut().insert("lcd", Item::Table(Table::new()));
         }
         let c = &self.lcd;
+        doc["lcd"]["applet"] = toml_value(c.applet.as_str());
+        doc["lcd"]["countdown_seconds"] = toml_value(c.countdown_seconds as i64);
         doc["lcd"]["line1_left"] = toml_value(c.line1_left.as_str());
         doc["lcd"]["line1_clock"] = toml_value(c.line1_clock);
         doc["lcd"]["line1_mode"] = toml_value(c.line1_mode.as_str());
@@ -728,10 +1162,11 @@ impl ProfileSet {
     /// Write `[app] start_active` into the manifest, preserving every other key and
     /// comment (format-preserving via toml_edit). Best-effort; callers log on error.
     pub fn persist_start_active(&self, value: bool) -> Result<()> {
-        use toml_edit::{DocumentMut, Item, Table, value as toml_value};
+        use toml_edit::{value as toml_value, DocumentMut, Item, Table};
         let text = std::fs::read_to_string(&self.config_path)
             .with_context(|| format!("failed to read {}", self.config_path.display()))?;
-        let mut doc = text.parse::<DocumentMut>()
+        let mut doc = text
+            .parse::<DocumentMut>()
             .with_context(|| format!("failed to parse {}", self.config_path.display()))?;
         if !doc.as_table().contains_key("app") {
             doc.as_table_mut().insert("app", Item::Table(Table::new()));
@@ -743,6 +1178,7 @@ impl ProfileSet {
     }
 
     pub fn active_profile(&self) -> Option<&Profile> {
+        if self.games.current().is_some() { return self.games.profile(); }
         match self.active {
             MKey::M2 => self.m2.as_ref(),
             MKey::M3 => self.m3.as_ref(),
@@ -750,12 +1186,21 @@ impl ProfileSet {
         }
     }
 
+    pub fn mkey_is_programmed(&self, key: MKey) -> bool {
+        self.active_profile()
+            .is_some_and(|p| !p.behavior(key.binding_key()).is_empty())
+    }
+
     /// Switch the active profile. Succeeds (returns true) for M1/M2/M3 whether the
     /// slot is populated or empty; a no-op (false) for MR.
     pub fn set_active(&mut self, k: MKey) -> bool {
+        if self.games.locked || self.games.current().is_some() { return false; }
         match k {
             MKey::MR => false,
-            _ => { self.active = k; true }
+            _ => {
+                self.active = k;
+                true
+            }
         }
     }
 
@@ -768,14 +1213,19 @@ impl ProfileSet {
         }
     }
 
-    pub fn active_name(&self) -> Option<&str> { self.name(self.active) }
+    pub fn active_name(&self) -> Option<&str> {
+        self.games.current().map(|g| g.profile.as_str()).or_else(|| self.name(self.active))
+    }
 
     /// The active profile's filename without the `.toml` extension (for the LCD).
     pub fn active_name_stem(&self) -> Option<&str> {
-        self.active_name().map(|n| n.strip_suffix(".toml").unwrap_or(n))
+        self.active_name()
+            .map(|n| n.strip_suffix(".toml").unwrap_or(n))
     }
 
-    pub fn profiles_dir(&self) -> &std::path::Path { &self.profiles_dir }
+    pub fn profiles_dir(&self) -> &std::path::Path {
+        &self.profiles_dir
+    }
 
     /// The file path backing the active profile (profiles_dir + active filename;
     /// for a legacy single-profile config that resolves to the config file).
@@ -789,11 +1239,30 @@ impl ProfileSet {
     }
 
     fn active_profile_mut(&mut self) -> Option<&mut Profile> {
+        if self.games.current().is_some() { return self.games.profile_mut(); }
         match self.active {
             MKey::M2 => self.m2.as_mut(),
             MKey::M3 => self.m3.as_mut(),
             _ => self.m1.as_mut(),
         }
+    }
+
+    /// Write first, then update live state: a failed write must not apply unsaved edits.
+    pub fn save_editor_profile(&mut self, mut profile: Profile) -> Result<()> {
+        if self.active_name().is_none() || self.active_profile().is_none() {
+            anyhow::bail!("Kein aktives Profil.");
+        }
+        if profile.source() == ProfileSource::Github {
+            profile.set_modified(true);
+        }
+        let text = profile.to_toml()?;
+        let path = self.active_path();
+        std::fs::write(&path, text)
+            .with_context(|| format!("failed to write {}", path.display()))?;
+        if let Some(active) = self.active_profile_mut() {
+            *active = profile;
+        }
+        Ok(())
     }
 
     /// Replace the active profile's key bindings, repeat flags, labels, and joystick
@@ -830,20 +1299,35 @@ impl ProfileSet {
 
 fn parse_g13_key(s: &str) -> Option<G13Key> {
     match s.to_uppercase().as_str() {
-        "G1"  => Some(G13Key::G1),  "G2"  => Some(G13Key::G2),
-        "G3"  => Some(G13Key::G3),  "G4"  => Some(G13Key::G4),
-        "G5"  => Some(G13Key::G5),  "G6"  => Some(G13Key::G6),
-        "G7"  => Some(G13Key::G7),  "G8"  => Some(G13Key::G8),
-        "G9"  => Some(G13Key::G9),  "G10" => Some(G13Key::G10),
-        "G11" => Some(G13Key::G11), "G12" => Some(G13Key::G12),
-        "G13" => Some(G13Key::G13), "G14" => Some(G13Key::G14),
-        "G15" => Some(G13Key::G15), "G16" => Some(G13Key::G16),
-        "G17" => Some(G13Key::G17), "G18" => Some(G13Key::G18),
-        "G19" => Some(G13Key::G19), "G20" => Some(G13Key::G20),
-        "G21" => Some(G13Key::G21), "G22" => Some(G13Key::G22),
-        "BTN1"  => Some(G13Key::Btn1),
-        "BTN2"  => Some(G13Key::Btn2),
+        "G1" => Some(G13Key::G1),
+        "G2" => Some(G13Key::G2),
+        "G3" => Some(G13Key::G3),
+        "G4" => Some(G13Key::G4),
+        "G5" => Some(G13Key::G5),
+        "G6" => Some(G13Key::G6),
+        "G7" => Some(G13Key::G7),
+        "G8" => Some(G13Key::G8),
+        "G9" => Some(G13Key::G9),
+        "G10" => Some(G13Key::G10),
+        "G11" => Some(G13Key::G11),
+        "G12" => Some(G13Key::G12),
+        "G13" => Some(G13Key::G13),
+        "G14" => Some(G13Key::G14),
+        "G15" => Some(G13Key::G15),
+        "G16" => Some(G13Key::G16),
+        "G17" => Some(G13Key::G17),
+        "G18" => Some(G13Key::G18),
+        "G19" => Some(G13Key::G19),
+        "G20" => Some(G13Key::G20),
+        "G21" => Some(G13Key::G21),
+        "G22" => Some(G13Key::G22),
+        "BTN1" => Some(G13Key::Btn1),
+        "BTN2" => Some(G13Key::Btn2),
         "STICK" => Some(G13Key::Stick),
+        "M1" => Some(G13Key::M1),
+        "M2" => Some(G13Key::M2),
+        "M3" => Some(G13Key::M3),
+        "MR" => Some(G13Key::MR),
         _ => None,
     }
 }
@@ -862,8 +1346,8 @@ fn parse_joystick(rj: RawJoystick) -> Result<JoystickConfig> {
 #[cfg(test)]
 mod profileset_tests {
     use super::*;
-    use crate::protocol::MKey;
     use crate::protocol::G13Key;
+    use crate::protocol::MKey;
     use std::collections::HashMap;
 
     fn write(dir: &std::path::Path, name: &str, body: &str) {
@@ -879,19 +1363,129 @@ mod profileset_tests {
     }
 
     #[test]
+    fn lcd_applet_selection_loads_and_persists_without_losing_status_settings() {
+        let d = tmp("lcd-applets");
+        write(&d, "config.toml", "profiles_dir = \"profiles\"\n[lcd]\napplet = \"countdown\"\ncountdown_seconds = 90\nline1_clock = true\nline3_mapping = false\n");
+        let set = ProfileSet::load(&d.join("config.toml")).unwrap();
+        assert_eq!(
+            set.lcd_config().applet,
+            crate::lcd::applets::Applet::Countdown
+        );
+        assert_eq!(set.lcd_config().countdown_seconds, 90);
+        set.persist_lcd().unwrap();
+        let restored = ProfileSet::load(&d.join("config.toml")).unwrap();
+        assert_eq!(restored.lcd_config(), set.lcd_config());
+        assert!(restored.lcd_config().line1_clock);
+        assert!(!restored.lcd_config().line3_mapping);
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\n[lcd]\napplet = \"unknown\"\ncountdown_seconds = 0\n",
+        );
+        let invalid = ProfileSet::load(&d.join("config.toml"))
+            .unwrap()
+            .lcd_config();
+        assert_eq!(invalid.applet, crate::lcd::applets::Applet::Status);
+        assert_eq!(invalid.countdown_seconds, 1);
+    }
+
+    #[test]
+    fn imported_profiles_replace_slots_preserving_originals_and_settings() {
+        let d = tmp("logitech-import");
+        let old = "[keys]\nG1 = \"ctrl+c\"\nM1 = \"f1\"\nMR = \"f2\"\n[labels]\nM1 = \"Hilfe\"\n[repeat]\nMR = true\n";
+        write(&d.join("profiles"), "old.toml", old);
+        let manifest = "# keep this comment\nprofiles_dir = \"profiles\"\nm1 = \"old.toml\"\nm2 = \"old.toml\"\n[backlight]\ndefault_color = \"#123456\"\nbrightness = 0.4\n[app]\nstart_active = false\n";
+        write(&d, "config.toml", manifest);
+        let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
+        set.set_active(MKey::M2);
+        let modes = std::array::from_fn(|i| {
+            let mut profile = Profile::default();
+            profile.set_meta_name(Some(format!("Standardprofil M{}", i + 1)));
+            profile.set_bindings(HashMap::from([(G13Key::G2, format!("f{}", i + 3))]));
+            profile
+        });
+        let backup = set.install_imported_profiles(modes).unwrap();
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), manifest);
+        assert_eq!(
+            std::fs::read_to_string(d.join("profiles/old.toml")).unwrap(),
+            old
+        );
+        assert_eq!(set.active(), MKey::M2);
+        let mut restored = ProfileSet::load(&d.join("config.toml")).unwrap();
+        for (i, key) in [MKey::M1, MKey::M2, MKey::M3].iter().enumerate() {
+            restored.set_active(*key);
+            let p = restored.active_profile().unwrap();
+            assert_eq!(
+                p.get_binding(G13Key::G2),
+                Some(format!("f{}", i + 3).as_str())
+            );
+            assert_eq!(p.get_binding(G13Key::G1), None);
+            if i < 2 {
+                assert_eq!(p.get_binding(G13Key::M1), Some("f1"));
+                assert_eq!(p.label(G13Key::M1), Some("Hilfe"));
+                assert!(p.repeats(G13Key::MR));
+            }
+        }
+        assert_eq!(
+            restored.backlight_config().default_color.to_hex(),
+            "#123456"
+        );
+        assert_eq!(restored.backlight_config().brightness, 0.4);
+        assert!(!restored.start_active());
+        assert!(std::fs::read_to_string(d.join("config.toml"))
+            .unwrap()
+            .starts_with("# keep this comment"));
+    }
+
+    #[test]
+    fn import_failure_leaves_manifest_and_live_profiles_unchanged() {
+        let d = tmp("logitech-import-failure");
+        write(&d, "not-a-directory", "blocked");
+        let manifest = "profiles_dir = \"not-a-directory\"\n";
+        write(&d, "config.toml", manifest);
+        let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
+        assert!(set
+            .install_imported_profiles(std::array::from_fn(|_| Profile::default()))
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(d.join("config.toml")).unwrap(),
+            manifest
+        );
+        assert!(set.active_profile().is_none());
+    }
+
+    #[test]
     fn loads_manifest_and_switches() {
         let d = tmp("manifest");
-        write(&d.join("profiles"), "default.toml", "[keys]\nG1 = \"ctrl+c\"\n");
+        write(
+            &d.join("profiles"),
+            "default.toml",
+            "[keys]\nG1 = \"ctrl+c\"\n",
+        );
         write(&d.join("profiles"), "game.toml", "[keys]\nG1 = \"space\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"game.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"game.toml\"\n",
+        );
 
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert_eq!(set.active(), MKey::M1);
-        assert_eq!(set.active_profile().unwrap().get_binding(crate::protocol::G13Key::G1), Some("ctrl+c"));
+        assert_eq!(
+            set.active_profile()
+                .unwrap()
+                .get_binding(crate::protocol::G13Key::G1),
+            Some("ctrl+c")
+        );
         assert_eq!(set.name(MKey::M2), Some("game.toml"));
 
         assert!(set.set_active(MKey::M2));
-        assert_eq!(set.active_profile().unwrap().get_binding(crate::protocol::G13Key::G1), Some("space"));
+        assert_eq!(
+            set.active_profile()
+                .unwrap()
+                .get_binding(crate::protocol::G13Key::G1),
+            Some("space")
+        );
 
         // M3 empty -> now selectable, active_profile None.
         assert!(set.set_active(MKey::M3));
@@ -906,7 +1500,12 @@ mod profileset_tests {
         let d = tmp("legacy");
         write(&d, "config.toml", "[keys]\nG1 = \"ctrl+c\"\n");
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.active_profile().unwrap().get_binding(crate::protocol::G13Key::G1), Some("ctrl+c"));
+        assert_eq!(
+            set.active_profile()
+                .unwrap()
+                .get_binding(crate::protocol::G13Key::G1),
+            Some("ctrl+c")
+        );
         assert!(set.name(MKey::M2).is_none());
     }
 
@@ -922,7 +1521,11 @@ mod profileset_tests {
     #[test]
     fn missing_m1_file_resolves_to_empty_not_error() {
         let d = tmp("m1-missing-file");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"nope.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"nope.toml\"\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap(); // was an error before
         assert!(set.active_profile().is_none());
     }
@@ -931,7 +1534,11 @@ mod profileset_tests {
     fn set_active_allows_empty_slots() {
         let d = tmp("empty-active");
         write(&d.join("profiles"), "basic.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        );
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert!(set.set_active(MKey::M2)); // empty, but selectable now
         assert_eq!(set.active(), MKey::M2);
@@ -944,7 +1551,12 @@ mod profileset_tests {
         let d = tmp("legacy-empty-rev");
         write(&d, "config.toml", "[keys]\nG1 = \"ctrl+c\"\n");
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.active_profile().unwrap().get_binding(crate::protocol::G13Key::G1), Some("ctrl+c"));
+        assert_eq!(
+            set.active_profile()
+                .unwrap()
+                .get_binding(crate::protocol::G13Key::G1),
+            Some("ctrl+c")
+        );
     }
 
     #[test]
@@ -965,30 +1577,61 @@ mod profileset_tests {
     fn save_active_bindings_writes_labels() {
         let d = tmp("save-labels");
         write(&d.join("profiles"), "p.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"p.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"p.toml\"\n",
+        );
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         let mut b = HashMap::new();
         b.insert(G13Key::G1, "ctrl+c".to_string());
         let mut labels = HashMap::new();
         labels.insert(G13Key::G1, "Copy".to_string());
-        set.save_active_bindings(b, HashMap::new(), labels, None, HashMap::new(), HashMap::new()).unwrap();
+        set.save_active_bindings(
+            b,
+            HashMap::new(),
+            labels,
+            None,
+            HashMap::new(),
+            HashMap::new(),
+        )
+        .unwrap();
         let text = std::fs::read_to_string(d.join("profiles/p.toml")).unwrap();
         assert!(text.contains("[labels]"));
         assert!(text.contains("Copy"));
         // reloads with the label intact
         let reloaded = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(reloaded.active_profile().unwrap().label(G13Key::G1), Some("Copy"));
+        assert_eq!(
+            reloaded.active_profile().unwrap().label(G13Key::G1),
+            Some("Copy")
+        );
     }
 
     #[test]
     fn save_active_bindings_writes_joystick() {
         let d = tmp("save-joy");
         write(&d.join("profiles"), "p.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"p.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"p.toml\"\n",
+        );
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        let joy = Some(JoystickConfig { up: Some("w".into()), down: Some("s".into()),
-                                        left: Some("a".into()), right: Some("d".into()) });
-        set.save_active_bindings(HashMap::new(), HashMap::new(), HashMap::new(), joy, HashMap::new(), HashMap::new()).unwrap();
+        let joy = Some(JoystickConfig {
+            up: Some("w".into()),
+            down: Some("s".into()),
+            left: Some("a".into()),
+            right: Some("d".into()),
+        });
+        set.save_active_bindings(
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+            joy,
+            HashMap::new(),
+            HashMap::new(),
+        )
+        .unwrap();
         let text = std::fs::read_to_string(d.join("profiles/p.toml")).unwrap();
         assert!(text.contains("[joystick]"));
         assert!(text.contains("up = \"w\""));
@@ -997,22 +1640,47 @@ mod profileset_tests {
     #[test]
     fn save_active_bindings_writes_and_preserves_others() {
         let d = tmp("save");
-        write(&d.join("profiles"), "default.toml", "[keys]\nG1 = \"ctrl+c\"\n[joystick]\nup = \"w\"\n");
+        write(
+            &d.join("profiles"),
+            "default.toml",
+            "[keys]\nG1 = \"ctrl+c\"\n[joystick]\nup = \"w\"\n",
+        );
         write(&d.join("profiles"), "game.toml", "[keys]\nG1 = \"space\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"game.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"game.toml\"\n",
+        );
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
 
         // Edit M1 (active): G1 -> ctrl+a, add G2 -> f1.
         let mut b = HashMap::new();
         b.insert(G13Key::G1, "ctrl+a".to_string());
         b.insert(G13Key::G2, "f1".to_string());
-        set.save_active_bindings(b, HashMap::new(), HashMap::new(), None, HashMap::new(), HashMap::new()).unwrap();
+        set.save_active_bindings(
+            b,
+            HashMap::new(),
+            HashMap::new(),
+            None,
+            HashMap::new(),
+            HashMap::new(),
+        )
+        .unwrap();
 
         // Fresh load from disk reflects the change; passing None clears joystick; game untouched.
         let reloaded = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(reloaded.active_profile().unwrap().get_binding(G13Key::G1), Some("ctrl+a"));
-        assert_eq!(reloaded.active_profile().unwrap().get_binding(G13Key::G2), Some("f1"));
-        assert!(reloaded.active_profile().unwrap().joystick().is_none(), "joystick cleared when None passed");
+        assert_eq!(
+            reloaded.active_profile().unwrap().get_binding(G13Key::G1),
+            Some("ctrl+a")
+        );
+        assert_eq!(
+            reloaded.active_profile().unwrap().get_binding(G13Key::G2),
+            Some("f1")
+        );
+        assert!(
+            reloaded.active_profile().unwrap().joystick().is_none(),
+            "joystick cleared when None passed"
+        );
         // M2 file untouched.
         let game = std::fs::read_to_string(d.join("profiles/game.toml")).unwrap();
         assert!(game.contains("space"));
@@ -1026,7 +1694,13 @@ mod profileset_tests {
         let d = tmp("ar-default");
         write(&d, "config.toml", "[keys]\nG1 = \"a\"\n");
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.autorepeat(), AutoRepeat { delay_ms: 400, interval_ms: 40 });
+        assert_eq!(
+            set.autorepeat(),
+            AutoRepeat {
+                delay_ms: 400,
+                interval_ms: 40
+            }
+        );
     }
 
     #[test]
@@ -1036,13 +1710,23 @@ mod profileset_tests {
         write(&d, "config.toml",
             "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\n[autorepeat]\ndelay_ms = 250\ninterval_ms = 33\n");
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.autorepeat(), AutoRepeat { delay_ms: 250, interval_ms: 33 });
+        assert_eq!(
+            set.autorepeat(),
+            AutoRepeat {
+                delay_ms: 250,
+                interval_ms: 33
+            }
+        );
     }
 
     #[test]
     fn autorepeat_interval_zero_clamped_to_one() {
         let d = tmp("ar-clamp");
-        write(&d, "config.toml", "[keys]\nG1 = \"a\"\n[autorepeat]\ninterval_ms = 0\n");
+        write(
+            &d,
+            "config.toml",
+            "[keys]\nG1 = \"a\"\n[autorepeat]\ninterval_ms = 0\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert_eq!(set.autorepeat().interval_ms, 1);
     }
@@ -1059,8 +1743,11 @@ mod profileset_tests {
     fn start_active_parses_true() {
         let d = tmp("app-true");
         write(&d.join("profiles"), "default.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml",
-            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\n[app]\nstart_active = true\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\n[app]\nstart_active = true\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert!(set.start_active());
     }
@@ -1069,9 +1756,16 @@ mod profileset_tests {
     fn persist_slot_sets_and_clears_preserving_others() {
         let d = tmp("persist-slot");
         write(&d.join("profiles"), "default.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d.join("profiles"), "media.toml", "[keys]\nG1 = \"space\"\n");
-        write(&d, "config.toml",
-            "# manifest\nprofiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"media.toml\"\n");
+        write(
+            &d.join("profiles"),
+            "media.toml",
+            "[keys]\nG1 = \"space\"\n",
+        );
+        write(
+            &d,
+            "config.toml",
+            "# manifest\nprofiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"media.toml\"\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
 
         // Set m2 -> default.toml, clear m3 (absent -> stays absent, no error).
@@ -1089,8 +1783,11 @@ mod profileset_tests {
     fn persist_slot_clear_removes_existing_key() {
         let d = tmp("persist-clear");
         write(&d.join("profiles"), "default.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml",
-            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"default.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\nm2 = \"default.toml\"\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         set.persist_slot(MKey::M2, None).unwrap();
         let text = std::fs::read_to_string(d.join("config.toml")).unwrap();
@@ -1104,26 +1801,54 @@ mod profileset_tests {
         std::fs::create_dir_all(d.join("elsewhere")).unwrap();
         write(&d.join("profiles"), "default.toml", "[keys]\nG1 = \"a\"\n");
         write(&d.join("elsewhere"), "default.toml", "[keys]\nG1 = \"b\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"default.toml\"\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         set.persist_profiles_dir(&d.join("elsewhere")).unwrap();
 
         let reloaded = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(reloaded.active_profile().unwrap().get_binding(crate::protocol::G13Key::G1), Some("b"));
+        assert_eq!(
+            reloaded
+                .active_profile()
+                .unwrap()
+                .get_binding(crate::protocol::G13Key::G1),
+            Some("b")
+        );
     }
 
     #[test]
     fn saving_github_profile_marks_modified() {
         let d = tmp("flip-github");
-        write(&d.join("profiles"), "g.toml",
-            "[meta]\nname = \"G\"\nsource = \"github\"\n[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"g.toml\"\n");
+        write(
+            &d.join("profiles"),
+            "g.toml",
+            "[meta]\nname = \"G\"\nsource = \"github\"\n[keys]\nG1 = \"a\"\n",
+        );
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"g.toml\"\n",
+        );
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         let mut b = HashMap::new();
         b.insert(G13Key::G1, "ctrl+c".to_string());
-        set.save_active_bindings(b, HashMap::new(), HashMap::new(), None, HashMap::new(), HashMap::new()).unwrap();
+        set.save_active_bindings(
+            b,
+            HashMap::new(),
+            HashMap::new(),
+            None,
+            HashMap::new(),
+            HashMap::new(),
+        )
+        .unwrap();
         let text = std::fs::read_to_string(d.join("profiles/g.toml")).unwrap();
-        assert!(text.contains("modified = true"), "github profile flips modified on save");
+        assert!(
+            text.contains("modified = true"),
+            "github profile flips modified on save"
+        );
         assert!(text.contains("source = \"github\""), "source preserved");
     }
 
@@ -1131,11 +1856,23 @@ mod profileset_tests {
     fn saving_user_profile_stays_clean() {
         let d = tmp("flip-user");
         write(&d.join("profiles"), "u.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml", "profiles_dir = \"profiles\"\nm1 = \"u.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"u.toml\"\n",
+        );
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         let mut b = HashMap::new();
         b.insert(G13Key::G1, "ctrl+c".to_string());
-        set.save_active_bindings(b, HashMap::new(), HashMap::new(), None, HashMap::new(), HashMap::new()).unwrap();
+        set.save_active_bindings(
+            b,
+            HashMap::new(),
+            HashMap::new(),
+            None,
+            HashMap::new(),
+            HashMap::new(),
+        )
+        .unwrap();
         let text = std::fs::read_to_string(d.join("profiles/u.toml")).unwrap();
         assert!(!text.contains("modified"), "user profile stays clean");
         assert!(!text.contains("source"), "user profile stays clean");
@@ -1153,8 +1890,11 @@ mod profileset_tests {
     fn global_deadzone_parses_and_clamps() {
         let d = tmp("gdz-parse");
         write(&d.join("profiles"), "p.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml",
-            "profiles_dir = \"profiles\"\nm1 = \"p.toml\"\n[joystick]\ndeadzone = 200\n");
+        write(
+            &d,
+            "config.toml",
+            "profiles_dir = \"profiles\"\nm1 = \"p.toml\"\n[joystick]\ndeadzone = 200\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert_eq!(set.joystick_deadzone(), 127); // clamped
     }
@@ -1163,7 +1903,11 @@ mod profileset_tests {
     fn persist_joystick_deadzone_writes_and_reloads() {
         let d = tmp("gdz-persist");
         write(&d.join("profiles"), "p.toml", "[keys]\nG1 = \"a\"\n");
-        write(&d, "config.toml", "# manifest\nprofiles_dir = \"profiles\"\nm1 = \"p.toml\"\n");
+        write(
+            &d,
+            "config.toml",
+            "# manifest\nprofiles_dir = \"profiles\"\nm1 = \"p.toml\"\n",
+        );
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         set.persist_joystick_deadzone(42).unwrap();
         let reloaded = ProfileSet::load(&d.join("config.toml")).unwrap();
@@ -1178,10 +1922,13 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
+        std::fs::write(
+            d.join("config.toml"),
             "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n\
              [backlight]\ndefault_color = \"#102030\"\nbrightness = 0.5\n\
-             mkey_indicator = false\nm1_color = \"#FF0000\"\n").unwrap();
+             mkey_indicator = false\nm1_color = \"#FF0000\"\n",
+        )
+        .unwrap();
 
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         let b = set.backlight_config();
@@ -1198,14 +1945,25 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
 
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.backlight_config(), crate::led::BacklightConfig::default());
+        assert_eq!(
+            set.backlight_config(),
+            crate::led::BacklightConfig::default()
+        );
         // active is M1 by default, default color white, indicator on -> mkeys = 1
-        assert_eq!(set.desired_led_state(false),
-            crate::led::LedState { rgb: (255, 255, 255), mkeys: 1 });
+        assert_eq!(
+            set.desired_led_state(false),
+            crate::led::LedState {
+                rgb: (255, 255, 255),
+                mkeys: 1
+            }
+        );
     }
 
     #[test]
@@ -1214,10 +1972,13 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
+        std::fs::write(
+            d.join("config.toml"),
             "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n\
              [lcd]\nline1_left = \"version\"\nline1_clock = true\nline1_mode = \"off\"\n\
-             line2_source = \"display\"\nline3_trigger = \"held\"\nline3_mapping = false\n").unwrap();
+             line2_source = \"display\"\nline3_trigger = \"held\"\nline3_mapping = false\n",
+        )
+        .unwrap();
 
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         let l = set.lcd_config();
@@ -1236,8 +1997,11 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
 
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert_eq!(set.lcd_config(), crate::lcd::LcdConfig::default());
@@ -1249,9 +2013,12 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
+        std::fs::write(
+            d.join("config.toml"),
             "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n\
-             [lcd]\nline1_mode = \"bogus\"\n").unwrap();
+             [lcd]\nline1_mode = \"bogus\"\n",
+        )
+        .unwrap();
 
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
         assert_eq!(set.lcd_config().line1_mode, crate::lcd::ModeDisplay::Label);
@@ -1282,8 +2049,11 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
 
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         set.set_backlight_default_color(Color(0x11, 0x22, 0x33));
@@ -1308,17 +2078,57 @@ mod profileset_tests {
     }
 
     #[test]
+    fn profile_colors_toggle_survives_reload_and_keeps_legacy_colors() {
+        let d = tmp("profile-colors-toggle");
+        write(
+            &d,
+            "config.toml",
+            "[backlight]\ndefault_color=\"#112233\"\nm1_color=\"#FF0000\"\n",
+        );
+        let path = d.join("config.toml");
+        let mut set = ProfileSet::load(&path).unwrap();
+        assert!(
+            set.backlight_config().per_profile,
+            "legacy slot colors must remain active"
+        );
+        set.set_backlight_per_profile(false);
+        set.persist_backlight().unwrap();
+        let mut restored = ProfileSet::load(&path).unwrap();
+        assert!(!restored.backlight_config().per_profile);
+        assert_eq!(restored.desired_led_state(false).rgb, (0x11, 0x22, 0x33));
+        assert_eq!(
+            restored.backlight_config().slot_colors[0],
+            Some(crate::led::Color(255, 0, 0))
+        );
+        restored.set_backlight_per_profile(true);
+        restored.persist_backlight().unwrap();
+        assert_eq!(
+            ProfileSet::load(&path)
+                .unwrap()
+                .desired_led_state(false)
+                .rgb,
+            (255, 0, 0)
+        );
+    }
+
+    #[test]
     fn persist_backlight_removes_existing_slot_color_key() {
         let d = std::env::temp_dir().join("g13-cfg-persistbl-remove");
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
+        std::fs::write(
+            d.join("config.toml"),
             "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n\
-             [backlight]\nm1_color = \"#FF0000\"\n").unwrap();
+             [backlight]\nm1_color = \"#FF0000\"\n",
+        )
+        .unwrap();
 
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.backlight_config().slot_colors[0], Some(crate::led::Color(0xFF, 0x00, 0x00)));
+        assert_eq!(
+            set.backlight_config().slot_colors[0],
+            Some(crate::led::Color(0xFF, 0x00, 0x00))
+        );
 
         set.set_backlight_slot_color(0, None);
         set.persist_backlight().unwrap();
@@ -1332,13 +2142,16 @@ mod profileset_tests {
 
     #[test]
     fn persist_lcd_round_trips() {
-        use crate::lcd::{Line1Left, ModeDisplay, Line2Source, Line3Trigger};
+        use crate::lcd::{Line1Left, Line2Source, Line3Trigger, ModeDisplay};
         let d = std::env::temp_dir().join("g13-cfg-persistlcd");
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
 
         let mut set = ProfileSet::load(&d.join("config.toml")).unwrap();
         set.set_lcd_line1_left(Line1Left::Version);
@@ -1373,12 +2186,15 @@ mod profileset_tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("profiles")).unwrap();
         std::fs::write(d.join("profiles/basic.toml"), "[keys]\nG1 = \"a\"\n").unwrap();
-        std::fs::write(d.join("config.toml"),
-            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n").unwrap();
+        std::fs::write(
+            d.join("config.toml"),
+            "profiles_dir = \"profiles\"\nm1 = \"basic.toml\"\n",
+        )
+        .unwrap();
 
         let set = ProfileSet::load(&d.join("config.toml")).unwrap();
-        assert_eq!(set.active_name(), Some("basic.toml"));   // raw filename unchanged
-        assert_eq!(set.active_name_stem(), Some("basic"));   // stem drops .toml
+        assert_eq!(set.active_name(), Some("basic.toml")); // raw filename unchanged
+        assert_eq!(set.active_name_stem(), Some("basic")); // stem drops .toml
     }
 }
 
@@ -1389,8 +2205,13 @@ mod tests {
 
     fn raw(pairs: &[(&str, &str)]) -> RawConfig {
         RawConfig {
+            actions: HashMap::new(),
+            joystick_actions: HashMap::new(),
             meta: None,
-            keys: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            keys: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             joystick: None,
             repeat: HashMap::new(),
             labels: HashMap::new(),
@@ -1457,7 +2278,12 @@ right = "d"
     fn to_toml_omits_empty_joystick() {
         // A joystick with all directions None serializes no [joystick] table.
         let mut p = Profile::from_raw(raw(&[("G1", "a")])).unwrap();
-        p.set_joystick(Some(JoystickConfig { up: None, down: None, left: None, right: None }));
+        p.set_joystick(Some(JoystickConfig {
+            up: None,
+            down: None,
+            left: None,
+            right: None,
+        }));
         assert!(!p.to_toml().unwrap().contains("[joystick]"));
     }
 
@@ -1488,12 +2314,37 @@ right = "d"
     #[test]
     fn parses_thumb_button_names() {
         use crate::protocol::G13Key;
-        let config = Profile::from_raw(raw(&[
-            ("BTN1", "a"), ("btn2", "b"), ("Stick", "space"),
-        ])).unwrap();
+        let config =
+            Profile::from_raw(raw(&[("BTN1", "a"), ("btn2", "b"), ("Stick", "space")])).unwrap();
         assert_eq!(config.get_binding(G13Key::Btn1), Some("a"));
         assert_eq!(config.get_binding(G13Key::Btn2), Some("b"));
         assert_eq!(config.get_binding(G13Key::Stick), Some("space"));
+    }
+
+    #[test]
+    fn programmable_mkeys_preserve_bindings_labels_and_repeat_on_save() {
+        let source = "[keys]\nm1 = \"ctrl+c\"\nM2 = \"shift\"\nM3 = \"f8\"\nmr = \"playpause\"\n\
+            [labels]\nM1 = \"Kopieren\"\nMR = \"Musik\"\n[repeat]\nM3 = true\n";
+        let profile = Profile::from_raw(toml::from_str(source).unwrap()).unwrap();
+        let saved = profile.to_toml().unwrap();
+        let restored = Profile::from_raw(toml::from_str(&saved).unwrap()).unwrap();
+        for (name, binding) in [
+            ("M1", "ctrl+c"),
+            ("M2", "shift"),
+            ("M3", "f8"),
+            ("MR", "playpause"),
+        ] {
+            assert_eq!(
+                restored.get_binding(parse_g13_key(name).unwrap()),
+                Some(binding)
+            );
+        }
+        assert_eq!(
+            restored.label(parse_g13_key("M1").unwrap()),
+            Some("Kopieren")
+        );
+        assert_eq!(restored.label(parse_g13_key("MR").unwrap()), Some("Musik"));
+        assert!(restored.repeats(parse_g13_key("M3").unwrap()));
     }
 
     #[test]
@@ -1591,7 +2442,8 @@ G3 = "f5"
 
     #[test]
     fn parses_source_and_modified() {
-        let src = "[meta]\nname = \"X\"\nsource = \"github\"\nmodified = true\n[keys]\nG1 = \"a\"\n";
+        let src =
+            "[meta]\nname = \"X\"\nsource = \"github\"\nmodified = true\n[keys]\nG1 = \"a\"\n";
         let p = Profile::from_raw(toml::from_str(src).unwrap()).unwrap();
         assert_eq!(p.source(), ProfileSource::Github);
         assert!(p.modified());
@@ -1725,7 +2577,9 @@ G3 = "f5"
         let raw: RawConfig = toml::from_str(
             "[joystick]\nup = \"w\"\ndown = \"s\"\n\
              [joystick.labels]\nup = \"Forward\"\n\
-             [joystick.repeat]\ndown = true\n").unwrap();
+             [joystick.repeat]\ndown = true\n",
+        )
+        .unwrap();
         let p = Profile::from_raw(raw).unwrap();
         assert_eq!(p.joystick_label(JoystickDir::Up), Some("Forward"));
         assert_eq!(p.joystick_label(JoystickDir::Down), None);
@@ -1743,8 +2597,9 @@ G3 = "f5"
 
     #[test]
     fn joystick_unknown_direction_key_is_error() {
-        let raw: RawConfig = toml::from_str(
-            "[joystick]\nup = \"w\"\n[joystick.labels]\ndiagonal = \"x\"\n").unwrap();
+        let raw: RawConfig =
+            toml::from_str("[joystick]\nup = \"w\"\n[joystick.labels]\ndiagonal = \"x\"\n")
+                .unwrap();
         assert!(Profile::from_raw(raw).is_err());
     }
 
@@ -1765,5 +2620,97 @@ G3 = "f5"
         assert!(reloaded.joystick_repeats(JoystickDir::Down));
         assert!(toml.contains("[joystick.labels]"));
         assert!(toml.contains("[joystick.repeat]"));
+    }
+}
+
+#[cfg(test)]
+mod action_profile_tests {
+    use super::*;
+    #[test]
+    fn macro_and_double_click_survive_profile_roundtrip() {
+        let source = r#"[keys]
+G4 = "w"
+[actions.G1.action]
+kind = "macro"
+loop_while_held = true
+[[actions.G1.action.steps]]
+keys = "ctrl+c"
+pause_ms = 125
+[actions.G1.double_click]
+window_ms = 230
+[actions.G1.double_click.action]
+kind = "key"
+keys = "shift+w"
+"#;
+        let p = Profile::from_raw(toml::from_str(source).unwrap()).unwrap();
+        let saved: toml::Value = toml::from_str(&p.to_toml().unwrap()).unwrap();
+        let expected: toml::Value = toml::from_str(source).unwrap();
+        assert_eq!(saved.get("actions"), expected.get("actions"));
+        assert_eq!(p.get_binding(G13Key::G4), Some("w"));
+    }
+    #[test]
+    fn editor_save_roundtrips_actions_labels_joystick_and_metadata() {
+        use actions::{BindingAction, DoubleClick, MacroStep};
+        let dir = std::env::temp_dir().join(format!("g13-action-save-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("profiles")).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "profiles_dir='profiles'\nm1='sample.toml'\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("profiles/sample.toml"),
+            "[meta]\nname='Mein Profil'\nsource='github'\norigin='demo.toml'\n[keys]\nG4='w'\n",
+        )
+        .unwrap();
+        let mut set = ProfileSet::load(&dir.join("config.toml")).unwrap();
+        let mut profile = set.active_profile().unwrap().clone();
+        let macro_binding = Binding {
+            action: BindingAction::Macro {
+                steps: vec![MacroStep {
+                    keys: "ctrl+c".into(),
+                    pause_ms: 80,
+                }],
+                loop_while_held: true,
+            },
+            double_click: Some(DoubleClick {
+                enabled: false,
+                window_ms: 310,
+                action: BindingAction::Key { keys: "x".into() },
+            }),
+        };
+        profile
+            .set_behaviors(
+                HashMap::from([
+                    (G13Key::G1, macro_binding.clone()),
+                    (G13Key::G4, Binding::key("w")),
+                ]),
+                HashMap::from([(JoystickDir::Up, macro_binding.clone())]),
+            )
+            .unwrap();
+        profile.set_labels(HashMap::from([(G13Key::G1, "Kopierfolge".into())]));
+        profile.set_joystick_labels(HashMap::from([(JoystickDir::Up, "Stickfolge".into())]));
+        set.save_editor_profile(profile).unwrap();
+        let loaded = ProfileSet::load(&dir.join("config.toml")).unwrap();
+        let profile = loaded.active_profile().unwrap();
+        assert_eq!(profile.behavior(G13Key::G1), macro_binding);
+        assert_eq!(profile.joystick_behavior(JoystickDir::Up), macro_binding);
+        assert_eq!(profile.joystick_label(JoystickDir::Up), Some("Stickfolge"));
+        assert_eq!(profile.get_binding(G13Key::G4), Some("w"));
+        assert_eq!(profile.label(G13Key::G1), Some("Kopierfolge"));
+        assert_eq!(profile.meta_name(), Some("Mein Profil"));
+        assert_eq!(profile.origin(), Some("demo.toml"));
+        assert!(profile.modified());
+    }
+    #[test]
+    fn invalid_macro_and_double_click_are_rejected() {
+        for body in [
+            "[actions.G1.action]\nkind='macro'\nsteps=[]",
+            "[actions.G1.action]\nkind='macro'\n[[actions.G1.action.steps]]\nkeys='zzz'\npause_ms=20",
+            "[actions.G1.action]\nkind='macro'\n[[actions.G1.action.steps]]\nkeys='a'\npause_ms=3600001",
+            "[actions.G1.action]\nkind='key'\nkeys='a'\n[actions.G1.double_click]\nwindow_ms=0\n[actions.G1.double_click.action]\nkind='key'\nkeys='b'",
+        ] {
+            assert!(Profile::from_raw(toml::from_str(body).unwrap()).is_err(),"{body}");
+        }
     }
 }

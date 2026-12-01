@@ -1,0 +1,89 @@
+[actions.G1.action]
+kind = "key"
+keys = "esc"
+
+[actions.G1.double_click]
+enabled = false
+window_ms = 250
+
+[actions.G1.double_click.action]
+kind = "key"
+keys = "lshift+w"
+
+[actions.G4.action]
+kind = "key"
+keys = "w"
+
+[actions.G4.double_click]
+window_ms = 250
+
+[actions.G4.double_click.action]
+kind = "key"
+keys = "lshift+w"
+
+[meta]
+name = "Standardprofil · M1"
+
+[keys]
+G19 = "v"
+G17 = "q"
+G9 = "tab"
+G5 = "r"
+G2 = "ctrl+2"
+G22 = "m"
+G3 = "q"
+G18 = "c"
+G12 = "d"
+G1 = "esc"
+Btn1 = "l"
+Btn2 = "z"
+Stick = "8"
+G6 = "2"
+G15 = "shift"
+G11 = "s"
+G13 = "1"
+G14 = "3"
+G7 = "2"
+G16 = "g"
+G4 = "w"
+G8 = "ctrl+3"
+G20 = "ctrl"
+G10 = "a"
+
+[joystick]
+up = "left"
+down = "f"
+left = "u"
+right = "h"
+
+[joystick.labels]
+left = "LINKS"
+right = "rechts"
+up = "springen"
+down = "F"
+
+[labels]
+G3 = "Q"
+G11 = "S"
+G17 = "X"
+Stick = "8"
+G22 = "M"
+Btn1 = "L"
+G1 = "ESC"
+G2 = "STRG + 2"
+G5 = "R"
+G14 = "3"
+G6 = "2"
+G8 = "STRG + 3"
+G20 = "STRG"
+G7 = "2"
+G13 = "1"
+G18 = "C"
+G12 = "D"
+G19 = "V"
+G10 = "A"
+G16 = "G"
+G9 = "TABULATOR"
+G15 = "LSHIFT"
+G4 = "W"
+Btn2 = "Z"

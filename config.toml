@@ -4,8 +4,9 @@
 #
 # (A legacy config with a bare [keys] table still works as a single M1 profile.)
 profiles_dir = "profiles"
-m1 = "basic.toml"
-m2 = "media.toml"
+m2 = "logitech-standardprofil-m2-3.toml"
+m3 = "logitech-standardprofil-m3-3.toml"
+m1 = "logitech-standardprofil-m1-2.toml"
 
 # Auto-repeat timing (global). Uncomment to override the defaults below.
 # Per-binding on/off lives in each profile's [repeat] table (Bindings tab checkbox).
@@ -16,6 +17,31 @@ m2 = "media.toml"
 # Global joystick deadzone (0–127; distance from center before a direction fires).
 [joystick]
 deadzone = 50
+
+[backlight]
+default_color = "#00AAFF"
+per_profile = false
+brightness = 1.0
+mkey_indicator = true
+
+[lcd]
+applet = "performance"
+countdown_seconds = 300
+line1_left = "name"
+line1_clock = false
+line1_mode = "label"
+line2_source = "filename"
+line3_trigger = "last"
+line3_mapping = true
+line3_label = true
+
+[app]
+start_active = true
+
+[[games]]
+name = "TslGame"
+executable = '\\?\C:\Program Files (x86)\Steam\steamapps\common\PUBG\TslGame\Binaries\Win64\TslGame.exe'
+profile = "logitech-standardprofil-m1-2.toml"
 
 # App state (managed by the GUI; safe to edit while stopped).
 # [app]

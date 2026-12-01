@@ -1,4 +1,9 @@
 /target
+/dist/
+
+# Local Finder metadata and profile-import recovery copies (keep on disk).
+.DS_Store
+/import-backups/
 
 # Superpowers scratch: brainstorm mockups, SDD progress ledger, briefs, review packages
 /.superpowers/

@@ -1,123 +1,55 @@
-# g13-driver
+# G13 Control
 
-[![CI](https://github.com/cavefish-dev/g13-driver/actions/workflows/ci.yml/badge.svg)](https://github.com/cavefish-dev/g13-driver/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/cavefish-dev/g13-driver)](https://github.com/cavefish-dev/g13-driver/releases/latest)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+G13 Control verwaltet Tastenbelegungen, Joystick, Beleuchtung und LCD des Logitech G13 Advanced Gameboard. Es gibt eine Windows-Anwendung für x64 und native Linux-Pakete für Debian/Ubuntu und Arch Linux. Eine macOS-Version ist bisher nicht implementiert.
 
-An open-source replacement driver for the **Logitech G13** gaming keypad on Windows. Logitech's
-official software is abandonware; this brings the G13 back to life with a small, modern app.
+## Installation
 
-## What it does
+Die fertigen Pakete werden unter [GitHub Releases](https://github.com/nevtag/G-13/releases) veröffentlicht. Der lokale Build-Ordner `dist/` gehört nicht zum Quellcode-Repository.
 
-- Remap the **G-keys** (G1–G22), the two **thumb buttons**, and the **joystick click** to any key
-  or keyboard shortcut (e.g. `ctrl+c`, `alt+tab`).
-- Map the **joystick** to WASD (hold-to-move).
-- **Profiles** on the M1/M2/M3 keys — switch whole binding sets on the fly.
-- Runs quietly in the **system tray**; optional **auto-start at login**.
-- Configure everything in a simple GUI — no config files required.
+| System | Paket | Installation |
+| --- | --- | --- |
+| Windows 10 ab Version 1809 oder Windows 11, x64 | [Windows-Installer](https://github.com/nevtag/G-13/releases) · Version 0.4.3 | Eine laufende Instanz über das G13-Symbol im Infobereich beenden. `Setup.exe` bzw. `g13-driver-v0.4.3-setup.exe` starten und bei Bedarf Desktop-Verknüpfung und Autostart auswählen. |
+| Debian/Ubuntu, amd64 | [Debian-Paket 0.4.1-1](https://github.com/nevtag/G-13/releases) | Im Paketordner `sudo apt install ./g13-control_0.4.1-1_amd64.deb` ausführen. |
+| Arch Linux, x86_64 | [Arch-Paket 0.4.1-1](https://github.com/nevtag/G-13/releases) | Im Paketordner `sudo pacman -U ./g13-control-0.4.1-1-x86_64.pkg.tar.zst` ausführen. |
 
-## Requirements
+Das Windows-Setup installiert für den angemeldeten Benutzer. Die Linux-Pakete enthalten die udev-Regeln für das G13 und die virtuelle Tastatur. [Windows-Setup](docs/windows-setup.md) · [Debian/Ubuntu](docs/linux.md) · [Arch Linux](docs/arch-linux.md)
 
-- Windows 10 or 11
-- A Logitech G13 keypad
-- About 5 minutes for a one-time driver setup
+## Tasten belegen
 
-## Quick start
+1. G13 anschließen und **G13 Control** starten. Im **Testmodus** zeigt der Tastentest die Eingaben. **Aktiv** schaltet die Tastenausgabe ein.
+2. Unter **Spielprofile** eine Belegung anlegen oder auswählen. Unter **G13 auslesen** lassen sich vorhandene Belegungen aus Logitech-Profilen übernehmen.
+3. Unter **Tastenbelegung** eine Taste oder Joystick-Richtung anklicken. Einzelne Tasten, Kombinationen wie `LShift + W` und Makros mit Pausen in Millisekunden lassen sich zuweisen. Ein Makro kann einmal oder als Schleife während des Haltens laufen. Für einen Doppelklick lassen sich Aktion und Zeitfenster separat festlegen.
+4. **Belegung speichern** wählen. Mehrere gleichzeitig gehaltene G13-Tasten bleiben bis zum jeweiligen Loslassen aktiv. Auch M1, M2, M3 und MR lassen sich belegen. [Tastenaktionen](docs/key-actions.md)
 
-### 1. Download
+## Spielprofile und LCD
 
-Grab the latest `g13-driver-vX.Y.Z-windows-x64.zip` from the
-[**Releases**](https://github.com/cavefish-dev/g13-driver/releases/latest) page and **extract the
-whole folder**. Keep `g13-driver.exe`, `config.toml`, and the `profiles/` folder together.
+Unter **Spielprofile** bei der gewünschten Belegung **Mit Spiel verknüpfen …** wählen und die ausführbare Datei des Spiels öffnen. Für Steam-Spiele wählst Du die EXE des eigentlichen Spiels. Bei PUBG heißt sie `TslGame.exe`. Auf dem G13 erscheint der im Profil mit **Rename** vergebene Name.
 
-### 2. One-time driver setup (Zadig)
+Unter Windows und X11 aktiviert das Vordergrundspiel seine Belegung. Beim Wechsel auf den Desktop gilt wieder die Standardbelegung des gewählten M-Platzes. Unter Wayland ist die Auswahl am G13 möglich.
 
-Windows needs to let this app talk to the G13 over USB. You do this once with a free tool called
-**Zadig**, which installs the generic **WinUSB** driver on the G13. It takes a minute and is
-reversible.
+| Displaytaste | Funktion |
+| --- | --- |
+| Linke runde Taste | Profilliste öffnen. Aus der Liste zur nächsten Anzeigeseite blättern. |
+| Erste und zweite Taste unter dem Display | Vorherige oder nächste Belegung auswählen. |
+| Dritte Taste | Belegung für diese Sitzung verriegeln. Erneutes Drücken öffnet das Schloss und übernimmt die aktuelle automatische Auswahl. |
+| Vierte Taste | Zur vorherigen Anzeige zurückkehren. |
 
-Follow the step-by-step guide: **[docs/zadig-setup.md](docs/zadig-setup.md)**.
+Unter **Display** stehen unter anderem Uhr, CPU-/RAM-Auslastung, Temperaturen, Countdown, Stoppuhr und Medienanzeige zur Wahl. Unter **Beleuchtung** lassen sich Farbe und Helligkeit einstellen. [LCD-Anzeigen](docs/lcd-applets.md)
 
-> This does not delete Logitech's software — it just points the G13 at WinUSB so g13-driver can read
-> it. You can switch back anytime.
+## Updates
 
-### 3. Run it
+**Windows.** Eine neuere Version durch Ausführen des jeweiligen `Setup.exe` installieren. Die laufende Anwendung vorher über das G13-Symbol im Infobereich beenden.
 
-Double-click **`g13-driver.exe`**.
+**Linux.** Eine neuere Version mit dem Paketmanager der Distribution installieren.
 
-Because the app isn't code-signed yet, Windows **SmartScreen** may show *"Windows protected your
-PC"*. Click **More info → Run anyway**. This is expected for a small open-source app; the code is
-public in this repo and signing is on the roadmap.
+## Daten und Quellcode
 
-### 4. Turn it on
+Das Arbeitsverzeichnis enthält `config.toml` und den eingestellten Profilordner. Es lässt sich unter **Einstellungen** ändern. Bei einer frischen Windows-Installation liegt es unter `%LOCALAPPDATA%\G13Control\Data`, unter Linux standardmäßig unter `~/.local/share/g13-control`. Saubere Installationsprofile liegen im Projekt unter `packaging/defaults/`. [Konfiguration](docs/configuration.md)
 
-The app starts in **Dry-run** mode — it shows what you press but injects nothing (safe for testing).
-When you're ready, switch to **Active** (top-right toggle, or the tray menu) and your bindings take
-effect.
+- Windows mit Rust GNU, MinGW-w64, Inno Setup und Node.js bauen. `packaging\build-setup.cmd` erstellt Setup, Programmdatei, Prüfsummen und Buildinformationen unter `dist/`.
+- Debian/Ubuntu mit `sh packaging/build-deb.sh` bauen. Unter Arch in `packaging/arch` den Befehl `makepkg -s` ausführen.
+- Der Programmcode basiert auf [cavefish-dev/g13-driver](https://github.com/cavefish-dev/g13-driver) und steht unter [GPL-3.0-or-later](LICENSE). Die Herkunft der eingebetteten Logitech-Grafiken ist [gesondert dokumentiert](assets/logitech-g13/README.md).
 
-## Using it
+Die Konfiguration und Profile im Repository sind freigegebene Beispiele aus der Entwicklung, einschließlich einer PUBG-Zuordnung. Lokale Spielpfade müssen angepasst werden. Installationspakete verwenden die getrennten Standardprofile; das portable ZIP enthält die Beispielkonfiguration. Der optionale Online-Profilkatalog wird weiterhin vom Basisprojekt `cavefish-dev/g13-driver` geladen; dies ist keine Updatequelle für die Anwendung.
 
-- **Tray app:** closing or minimizing the window **hides it to the tray** — the driver keeps
-  running. Use **Quit** in the tray menu to actually exit.
-- **Status icon:** green = Active, grey = Dry-run, **red = the G13 isn't connected** (run Zadig / check
-  the cable). It auto-reconnects when you plug the G13 back in.
-- **Auto-start at login:** enable it in **Settings** (or the tray menu) so the driver is ready every
-  time you log in.
-
-## Configuring
-
-Everything is done in the GUI — you never have to touch a file:
-
-- **Bindings tab:** click a key row, type the key or shortcut (e.g. `ctrl+c`), tick **repeat** to make
-  it auto-repeat while held, then **Save**.
-- **Profiles tab:** M1/M2/M3 each load a profile; press the M-key (or click the slot) to switch.
-- **Joystick / auto-repeat:** joystick→WASD and per-binding auto-repeat (the **repeat** checkbox) are
-  set in the GUI; global repeat timing (`delay_ms`/`interval_ms`) lives in `config.toml` (see the reference).
-
-Power users can hand-edit the TOML config files next to the exe — see
-**[docs/configuration.md](docs/configuration.md)** for the full reference.
-
-## Updating
-
-For now, download the newer release zip and replace your files (keep your edited `config.toml` /
-`profiles/` if you customized them). Built-in auto-update is on the roadmap.
-
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| Tray icon is **red** / "not connected" | Run the [Zadig setup](docs/zadig-setup.md); check the USB cable. |
-| Keys do nothing | You're in **Dry-run** — switch to **Active**. |
-| "Windows protected your PC" | SmartScreen on an unsigned app — **More info → Run anyway**. |
-| A binding won't save | The key name is invalid — see [configuration.md](docs/configuration.md) for valid names. |
-
-## Building from source
-
-Windows, with the **GNU** Rust toolchain (not MSVC) and a MinGW-w64 `gcc` (for `rusb`'s bundled
-libusb):
-
-```sh
-rustup default stable-x86_64-pc-windows-gnu
-# A MinGW-w64 gcc must be on PATH (e.g. MSYS2's mingw64 or Strawberry Perl) — see CONTRIBUTING.md.
-cargo test
-cargo build --release   # -> target/release/g13-driver.exe
-```
-
-See **[CONTRIBUTING.md](CONTRIBUTING.md)** for the full developer setup and workflow.
-
-## Roadmap
-
-Roughly where things are headed (direction, not promises):
-
-- **Done:** key/thumb/stick remapping, joystick→WASD, M-key profiles, GUI monitor + bindings editor,
-  hold-means-hold + media keys, auto-repeat, tray background app, CI + GitHub releases.
-- **Next:** in-app auto-update from GitHub Releases.
-- **Later:** macros + shell commands, the G13 LCD (160×43), RGB backlight, Linux support, and a
-  standalone GUI configurator.
-
-## Contributing & license
-
-Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under
-**GPL-3.0-or-later** (see [LICENSE](LICENSE)); contributions are accepted under the same license.
-
-Thanks to the broader community whose G13 reverse-engineering made an open driver possible.
+Hinweise zur Veröffentlichung der Pakete stehen in [Publishing](docs/publishing.md).

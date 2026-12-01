@@ -1,13 +1,39 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum G13Key {
-    G1,  G2,  G3,  G4,  G5,  G6,  G7,  G8,
-    G9,  G10, G11, G12, G13, G14, G15, G16,
-    G17, G18, G19, G20, G21, G22,
+    G1,
+    G2,
+    G3,
+    G4,
+    G5,
+    G6,
+    G7,
+    G8,
+    G9,
+    G10,
+    G11,
+    G12,
+    G13,
+    G14,
+    G15,
+    G16,
+    G17,
+    G18,
+    G19,
+    G20,
+    G21,
+    G22,
     // Thumb inputs (byte 7): the two buttons next to the joystick + the stick click.
-    Btn1, Btn2, Stick,
+    Btn1,
+    Btn2,
+    Stick,
+    // M buttons can carry ordinary per-profile bindings too.
+    M1,
+    M2,
+    M3,
+    MR,
 }
 
-/// The mode/profile keys above the LCD. M1-M3 select profiles; MR is reserved.
+/// Physical mode keys. Their default actions apply only without a custom binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MKey {
     M1,
@@ -16,6 +42,20 @@ pub enum MKey {
     MR,
 }
 
+impl MKey {
+    pub fn binding_key(self) -> G13Key {
+        match self {
+            Self::M1 => G13Key::M1,
+            Self::M2 => G13Key::M2,
+            Self::M3 => G13Key::M3,
+            Self::MR => G13Key::MR,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayKey { Up, Down, Lock, Back }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum G13Event {
     KeyDown(G13Key),
@@ -23,6 +63,8 @@ pub enum G13Event {
     JoystickMove { x: u8, y: u8 },
     MKeyDown(MKey),
     MKeyUp(MKey),
+    DisplayNext,
+    DisplayButton(DisplayKey),
 }
 
 pub struct ReportParser {
@@ -31,11 +73,19 @@ pub struct ReportParser {
     prev_y: u8,
     prev_mkeys: u8,
     prev_buttons: u8,
+    prev_display: u8,
 }
 
 impl ReportParser {
     pub fn new() -> Self {
-        Self { prev_keys: 0, prev_x: 127, prev_y: 127, prev_mkeys: 0, prev_buttons: 0 }
+        Self {
+            prev_keys: 0,
+            prev_x: 127,
+            prev_y: 127,
+            prev_mkeys: 0,
+            prev_buttons: 0,
+            prev_display: 0,
+        }
     }
 
     pub fn parse(&mut self, report: &[u8; 8]) -> Vec<G13Event> {
@@ -54,17 +104,29 @@ impl ReportParser {
         // byte 5 = G17-G22). Bytes 1,2 are the joystick X/Y axes (centered at
         // 0x7F) and byte 5 bit7 is a constant flag — none are keys. Verified
         // against real hardware; see milestones/.../02-hardware-bringup.md.
-        let current = (report[3] as u32)
-            | ((report[4] as u32) << 8)
-            | ((report[5] as u32) << 16);
+        let current = (report[3] as u32) | ((report[4] as u32) << 8) | ((report[5] as u32) << 16);
 
-        let pressed  = current & !self.prev_keys;
+        let pressed = current & !self.prev_keys;
         let released = self.prev_keys & !current;
         self.prev_keys = current;
 
         for bit in 0..22u32 {
-            if pressed  & (1 << bit) != 0 { events.push(G13Event::KeyDown(Self::bit_to_key(bit))); }
-            if released & (1 << bit) != 0 { events.push(G13Event::KeyUp(Self::bit_to_key(bit))); }
+            if pressed & (1 << bit) != 0 {
+                events.push(G13Event::KeyDown(Self::bit_to_key(bit)));
+            }
+            if released & (1 << bit) != 0 {
+                events.push(G13Event::KeyUp(Self::bit_to_key(bit)));
+            }
+        }
+
+        // Round display-cycle button (BD): byte 6 bit 0. Emit only the rising
+        // edge, so holding it never cycles repeatedly. L1-L4 are bits 1-4.
+        let display = report[6] & 0x1f;
+        let pressed = display & !self.prev_display;
+        self.prev_display = display;
+        if pressed & 1 != 0 { events.push(G13Event::DisplayNext); }
+        for (i, key) in [DisplayKey::Up, DisplayKey::Down, DisplayKey::Lock, DisplayKey::Back].into_iter().enumerate() {
+            if pressed & (2 << i) != 0 { events.push(G13Event::DisplayButton(key)); }
         }
 
         // M-keys: byte 6 bits 5-7 (M1,M2,M3) and byte 7 bit 0 (MR). Byte 7 bit 7
@@ -78,8 +140,12 @@ impl ReportParser {
         self.prev_mkeys = current_m;
         for bit in 0..4u8 {
             let mkey = Self::bit_to_mkey(bit);
-            if m_pressed & (1 << bit) != 0 { events.push(G13Event::MKeyDown(mkey)); }
-            if m_released & (1 << bit) != 0 { events.push(G13Event::MKeyUp(mkey)); }
+            if m_pressed & (1 << bit) != 0 {
+                events.push(G13Event::MKeyDown(mkey));
+            }
+            if m_released & (1 << bit) != 0 {
+                events.push(G13Event::MKeyUp(mkey));
+            }
         }
 
         // Thumb buttons: byte 7 bit 1 = Btn1, bit 2 = Btn2, bit 3 = Stick (joystick
@@ -92,8 +158,12 @@ impl ReportParser {
         self.prev_buttons = current_b;
         for bit in 0..3u8 {
             let key = Self::bit_to_button(bit);
-            if b_pressed  & (1 << bit) != 0 { events.push(G13Event::KeyDown(key)); }
-            if b_released & (1 << bit) != 0 { events.push(G13Event::KeyUp(key)); }
+            if b_pressed & (1 << bit) != 0 {
+                events.push(G13Event::KeyDown(key));
+            }
+            if b_released & (1 << bit) != 0 {
+                events.push(G13Event::KeyUp(key));
+            }
         }
 
         events
@@ -120,15 +190,29 @@ impl ReportParser {
 
     fn bit_to_key(bit: u32) -> G13Key {
         match bit {
-            0  => G13Key::G1,  1  => G13Key::G2,  2  => G13Key::G3,
-            3  => G13Key::G4,  4  => G13Key::G5,  5  => G13Key::G6,
-            6  => G13Key::G7,  7  => G13Key::G8,  8  => G13Key::G9,
-            9  => G13Key::G10, 10 => G13Key::G11, 11 => G13Key::G12,
-            12 => G13Key::G13, 13 => G13Key::G14, 14 => G13Key::G15,
-            15 => G13Key::G16, 16 => G13Key::G17, 17 => G13Key::G18,
-            18 => G13Key::G19, 19 => G13Key::G20, 20 => G13Key::G21,
+            0 => G13Key::G1,
+            1 => G13Key::G2,
+            2 => G13Key::G3,
+            3 => G13Key::G4,
+            4 => G13Key::G5,
+            5 => G13Key::G6,
+            6 => G13Key::G7,
+            7 => G13Key::G8,
+            8 => G13Key::G9,
+            9 => G13Key::G10,
+            10 => G13Key::G11,
+            11 => G13Key::G12,
+            12 => G13Key::G13,
+            13 => G13Key::G14,
+            14 => G13Key::G15,
+            15 => G13Key::G16,
+            16 => G13Key::G17,
+            17 => G13Key::G18,
+            18 => G13Key::G19,
+            19 => G13Key::G20,
+            20 => G13Key::G21,
             21 => G13Key::G22,
-            _  => unreachable!(),
+            _ => unreachable!(),
         }
     }
 }
@@ -140,7 +224,9 @@ mod tests {
     // Idle report captured from real hardware: joystick centered (bytes 1,2 = 0x7F),
     // byte 5 bit7 (0x80) is a constant flag, byte 7 is the joystick button.
     // The key bitmask lives in bytes 3,4,5 — NOT 1,2,3.
-    fn idle() -> [u8; 8] { [0x01, 0x7F, 0x7F, 0x00, 0x00, 0x80, 0x00, 0x00] }
+    fn idle() -> [u8; 8] {
+        [0x01, 0x7F, 0x7F, 0x00, 0x00, 0x80, 0x00, 0x00]
+    }
 
     // A centered, no-key-pressed report must emit nothing — neither phantom keys
     // (the bug that misread joystick bytes 1,2 as presses) nor a spurious move.
@@ -155,13 +241,16 @@ mod tests {
         let mut p = ReportParser::new();
         let mut r = idle();
         r[1] = 0x00; // stick full left
-        assert_eq!(p.parse(&r), vec![G13Event::JoystickMove { x: 0x00, y: 0x7F }]);
+        assert_eq!(
+            p.parse(&r),
+            vec![G13Event::JoystickMove { x: 0x00, y: 0x7F }]
+        );
     }
 
     #[test]
     fn joystick_no_move_when_centered_and_unchanged() {
         let mut p = ReportParser::new();
-        p.parse(&idle());                 // first centered report
+        p.parse(&idle()); // first centered report
         assert!(p.parse(&idle()).is_empty()); // unchanged -> no move
     }
 
@@ -169,8 +258,8 @@ mod tests {
     fn key_and_joystick_move_together() {
         let mut p = ReportParser::new();
         let mut r = idle();
-        r[1] = 0xFF;            // stick full right
-        r[3] = 0b0000_0001;     // G1 down
+        r[1] = 0xFF; // stick full right
+        r[3] = 0b0000_0001; // G1 down
         let events = p.parse(&r);
         assert!(events.contains(&G13Event::JoystickMove { x: 0xFF, y: 0x7F }));
         assert!(events.contains(&G13Event::KeyDown(G13Key::G1)));
@@ -246,7 +335,7 @@ mod tests {
         assert_eq!(p.parse(&r), vec![G13Event::MKeyDown(MKey::M2)]);
         let mut r = idle();
         r[6] = 0x80; // M3 (byte 6 bit 7)
-        // transition from M2-held to M3-held: M2 up, M3 down
+                     // transition from M2-held to M3-held: M2 up, M3 down
         let ev = p.parse(&r);
         assert!(ev.contains(&G13Event::MKeyUp(MKey::M2)));
         assert!(ev.contains(&G13Event::MKeyDown(MKey::M3)));
@@ -262,11 +351,13 @@ mod tests {
         let mut p = ReportParser::new();
         let mut r = idle();
         r[7] = 0x88; // bit7 heartbeat (ignored) + bit3 joystick click = Stick
-        // Bit 7 heartbeat produces no event; bit 3 (Stick) now produces KeyDown(Stick).
-        // No M-key events should be emitted.
+                     // Bit 7 heartbeat produces no event; bit 3 (Stick) now produces KeyDown(Stick).
+                     // No M-key events should be emitted.
         let ev = p.parse(&r);
         assert!(ev.contains(&G13Event::KeyDown(G13Key::Stick)));
-        assert!(!ev.iter().any(|e| matches!(e, G13Event::MKeyDown(_) | G13Event::MKeyUp(_))));
+        assert!(!ev
+            .iter()
+            .any(|e| matches!(e, G13Event::MKeyDown(_) | G13Event::MKeyUp(_))));
     }
 
     #[test]
@@ -274,7 +365,7 @@ mod tests {
         let mut p = ReportParser::new();
         let mut r = idle();
         r[3] = 0b0000_0001; // G1
-        r[6] = 0x20;        // M1
+        r[6] = 0x20; // M1
         let ev = p.parse(&r);
         assert!(ev.contains(&G13Event::KeyDown(G13Key::G1)));
         assert!(ev.contains(&G13Event::MKeyDown(MKey::M1)));
@@ -307,11 +398,13 @@ mod tests {
         let mut p = ReportParser::new();
         let mut r = idle();
         r[7] = 0x81; // bit 0 = MR (an M-key, not a thumb button) + bit 7 heartbeat
-        // No thumb KeyDown/KeyUp should be emitted (MR is handled by the M-key decode).
+                     // No thumb KeyDown/KeyUp should be emitted (MR is handled by the M-key decode).
         let ev = p.parse(&r);
-        assert!(!ev.iter().any(|e| matches!(e,
+        assert!(!ev.iter().any(|e| matches!(
+            e,
             G13Event::KeyDown(G13Key::Btn1 | G13Key::Btn2 | G13Key::Stick)
-            | G13Event::KeyUp(G13Key::Btn1 | G13Key::Btn2 | G13Key::Stick))));
+                | G13Event::KeyUp(G13Key::Btn1 | G13Key::Btn2 | G13Key::Stick)
+        )));
     }
 
     #[test]
@@ -319,10 +412,9 @@ mod tests {
         let mut p = ReportParser::new();
         let mut r = idle();
         r[3] = 0b0000_0001; // G1
-        r[7] = 0x02;        // Btn1
+        r[7] = 0x02; // Btn1
         let ev = p.parse(&r);
         assert!(ev.contains(&G13Event::KeyDown(G13Key::G1)));
         assert!(ev.contains(&G13Event::KeyDown(G13Key::Btn1)));
     }
-
 }

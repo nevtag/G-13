@@ -1,0 +1,47 @@
+# Local build from the project checkout, run makepkg in packaging/arch.
+pkgname=g13-control
+pkgver=0.4.1
+pkgrel=1
+pkgdesc='Configure Logitech G13 keys, macros, lighting and LCD'
+arch=('x86_64')
+url='https://github.com/nevtag/G-13'
+license=('GPL-3.0-or-later')
+depends=('glibc>=2.35' 'libgcc' 'libglvnd' 'libx11' 'libxcursor' 'libxi' 'libxrandr'
+         'libxkbcommon' 'libxkbcommon-x11' 'wayland' 'systemd' 'kmod' 'xdg-utils')
+makedepends=('rust' 'python')
+optdepends=('playerctl: MPRIS media information on the G13 display'
+            'xdg-desktop-portal: desktop file and folder dialogs'
+            'xdg-desktop-portal-gtk: GTK file chooser backend'
+            'xdg-desktop-portal-kde: KDE file chooser backend')
+install=g13-control.install
+
+pkgver() {
+    tr -d '\r\n' < "$startdir/../../version.txt"
+}
+
+build() {
+    cd "$startdir/../.."
+    # Explicitly use the native toolchain, including when Cargo comes from rustup.
+    RUSTUP_TOOLCHAIN=stable LIBUSB_NO_PKG_CONFIG=1 LIBUDEV_NO_PKG_CONFIG=1 \
+        cargo build --release --locked --target-dir "$srcdir/target"
+}
+
+package() {
+    cd "$startdir/../.."
+    python3 - "$srcdir/target/release/g13-driver" "$pkgdir" <<'PY'
+import json
+from pathlib import Path
+import shutil
+import sys
+
+binary, package = map(Path, sys.argv[1:])
+files = json.loads(Path('packaging/linux/files.json').read_text())
+files.append(('docs/arch-linux.md', 'usr/share/doc/g13-control/arch-linux.md', '644'))
+for source, destination, mode in files:
+    src = binary if source == '@BINARY@' else Path(source)
+    dest = package / destination
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    dest.chmod(int(mode, 8))
+PY
+}

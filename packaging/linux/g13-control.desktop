@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=G13 Control
+Comment=Configure Logitech G13 keys, macros, lighting and LCD
+Comment[de]=Logitech G13: Tasten, Makros, Beleuchtung und Display
+Exec=g13-driver
+Icon=g13-control
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=Logitech;G13;Keypad;Macro;
+StartupNotify=true
+StartupWMClass=g13-driver

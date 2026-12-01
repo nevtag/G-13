@@ -1,0 +1,22 @@
+{
+  "source": "Logitech Gaming Software 9.02, local installation",
+  "extractedOn": "2026-11-03",
+  "assets": [
+    {
+      "file": "G13device.png",
+      "bytes": 537334,
+      "width": 600,
+      "height": 859,
+      "sha256": "1af3512eb7f408fb426829589dc96fd96d2888d7b6f8e3aa425d767052d9e37b",
+      "sourcePath": "C:/Users/mail/AppData/Local/Logitech/Logitech Gaming Software/Images/G13device.png"
+    },
+    {
+      "file": "G13keys.png",
+      "bytes": 56055,
+      "width": 600,
+      "height": 859,
+      "sha256": "5706728127e9c5c7c0fe099eb7f1ff99dbc2fa4f0a7e32fdb01e86d4d4dc7dfb",
+      "sourcePath": "C:/Program Files/Logitech Gaming Software/Resources/G13/Images/G13keys.png"
+    }
+  ]
+}

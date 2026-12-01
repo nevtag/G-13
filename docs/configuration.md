@@ -5,13 +5,24 @@ everything most people need. This document is the reference for hand-editing the
 
 ## Where config lives
 
-Next to `g13-driver.exe`:
+In the working directory saved under **Einstellungen → Arbeitsverzeichnis**:
 
 - `config.toml` — the **manifest**: global settings + which profile file each M-key uses.
 - `profiles/*.toml` — one file per profile (a full binding set).
 
-The app looks for `config.toml` **next to the exe first, then in the current directory**. Files are
-**hot-reloaded** — save and changes apply immediately (no restart).
+Launch `g13-driver.exe` directly. The application remembers an absolute data directory
+independently of the EXE location and the shortcut's **Start in** field. On first launch,
+it adopts an existing configuration beside the EXE or at the root of a Cargo checkout.
+It never loads a different configuration from the launcher's current directory.
+
+Choose an existing directory containing `config.toml` in **Einstellungen**, then use
+**Verzeichnis speichern**. A directory change takes effect on the next launch;
+**Jetzt neu starten** restarts the app immediately. Existing files are not moved.
+If the saved directory is unavailable, the GUI offers a folder picker to recover it.
+The location is stored per Windows user in `HKCU\Software\G13Control\WorkingDirectory`.
+
+Relative `profiles_dir` paths are resolved against `config.toml`. Config/profile contents
+are **hot-reloaded** — save edits to those files and they apply without a restart.
 
 > A GUI **Save** rewrites the profile file and does **not** preserve comments or key order (known
 > limitation). If you keep comments, edit by hand.
@@ -20,9 +31,9 @@ The app looks for `config.toml` **next to the exe first, then in the current dir
 
 ```toml
 profiles_dir = "profiles"   # folder holding the profile files
-m1 = "default.toml"         # profile loaded on M1
-m2 = "game.toml"            # profile loaded on M2 (optional)
-m3 = "media.toml"           # profile loaded on M3 (optional)
+m1 = "basic.toml"           # shipped default for M1
+m2 = "media.toml"           # shipped default for M2
+# m3 can be assigned another existing profile in the GUI.
 
 [autorepeat]                # optional; global auto-repeat timing
 delay_ms = 400              # wait before repeating starts
@@ -90,7 +101,7 @@ bindings never repeat.
 
 ## Worked example
 
-`profiles/game.toml` — WASD on the stick, jump on a thumb button, an auto-repeating attack:
+Example for a new file you can create as `profiles/game.toml` — WASD on the stick, jump on a thumb button, an auto-repeating attack:
 
 ```toml
 [keys]

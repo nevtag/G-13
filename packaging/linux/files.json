@@ -1,0 +1,12 @@
+[
+  ["@BINARY@", "usr/bin/g13-driver", "755"],
+  ["packaging/linux/g13-control.desktop", "usr/share/applications/g13-control.desktop", "644"],
+  ["assets/icons/g13-device.png", "usr/share/pixmaps/g13-control.png", "644"],
+  ["packaging/linux/70-g13-control.rules", "usr/lib/udev/rules.d/70-g13-control.rules", "644"],
+  ["packaging/linux/g13-control.conf", "usr/lib/modules-load.d/g13-control.conf", "644"],
+  ["packaging/defaults/config.toml", "usr/share/g13-control/defaults/config.toml", "644"],
+  ["packaging/defaults/profiles/basic.toml", "usr/share/g13-control/defaults/profiles/basic.toml", "644"],
+  ["packaging/defaults/profiles/media.toml", "usr/share/g13-control/defaults/profiles/media.toml", "644"],
+  ["LICENSE", "usr/share/doc/g13-control/copyright", "644"],
+  ["docs/linux.md", "usr/share/doc/g13-control/README.md", "644"]
+]
